@@ -5,6 +5,7 @@
 #include "AppsFlyerSDKBlueprint.h"
 
 #include "ISettingsModule.h"
+#include "RpcUnreal/AppsFlyerRpcUnreal.h"
 
 DEFINE_LOG_CATEGORY(LogAppsFlyerSDK);
 
@@ -41,10 +42,14 @@ void FAppsFlyerSDK::StartupModule()
 #if PLATFORM_ANDROID || PLATFORM_IOS
     UAppsFlyerSDKBlueprint::configure();
 #endif
+
+    // SDK 7 RPC path (Phase 1: stub transport). Independent of the SDK 6 path above.
+    AppsFlyerRpcUnreal::Startup();
 }
 
 void FAppsFlyerSDK::ShutdownModule()
 {
+    AppsFlyerRpcUnreal::Shutdown();
     UE_LOG(LogAppsFlyerSDK, Warning, TEXT("AppsFlyerSDK stopped"));
 }
 
