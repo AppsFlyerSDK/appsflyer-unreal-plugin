@@ -57,7 +57,8 @@ public:
     // Entry point for inbound rpcEvent JSON ({"event": name, "data": payload}). Any thread.
     void onNativeEvent(const std::string& eventJson);
 
-    // Stops the worker. Calls made afterwards complete with ErrorCode::kShutdown.
+    // Stops the worker. Queued calls that never started, and calls made afterwards,
+    // complete with ErrorCode::kShutdown.
     void shutdown();
 
     Platform platform() const;
@@ -77,11 +78,20 @@ private:
         std::uint64_t generation = 0;
     };
 
+    // A call accepted by the worker that has not started yet.
+    struct PendingCall {
+        std::shared_ptr<RpcTaskState> task;
+        std::function<void(const RpcResult&)> beforeFinish;
+    };
+
     std::shared_ptr<RpcTaskState> makeTask(Completion onComplete);
     void completeOnGameThread(const std::shared_ptr<RpcTaskState>& task, RpcResult result,
                               std::function<void(const RpcResult&)> beforeFinish = {});
     void submit(const MethodSpec& method, JsonValue publicParams, const std::shared_ptr<RpcTaskState>& task,
                 std::function<void(const RpcResult&)> beforeFinish);
+    // Removes a queued call from pending_. False if shutdown already failed it.
+    bool takePending(std::uint64_t id, PendingCall* out = nullptr);
+    void failPendingCalls();
 
     RpcResult runOnWorker(const MethodSpec& method, const JsonValue& publicParams);
     RpcResult callWire(const MethodSpec& method, const JsonValue& publicParams);
@@ -96,6 +106,10 @@ private:
     mutable std::mutex listenersMutex_;
     std::map<std::string, ListenerSlot> listeners_;
     std::uint64_t nextGeneration_ = 1;
+
+    std::mutex pendingMutex_;
+    std::map<std::uint64_t, PendingCall> pending_;
+    std::uint64_t nextPendingId_ = 1;
 };
 
 } // namespace AppsFlyerRpc

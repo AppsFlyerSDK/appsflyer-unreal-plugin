@@ -3,6 +3,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <limits>
 #include <utility>
 
 namespace AppsFlyerRpc {
@@ -49,6 +50,18 @@ JsonValue JsonValue::object() {
 
 int64_t JsonValue::asInt() const {
     if (type_ == Type::Double) {
+        // Casting NaN, infinity or an out-of-range double to int64_t is undefined behaviour.
+        if (!std::isfinite(double_)) {
+            return 0;
+        }
+        // 2^63 is exact as a double; INT64_MAX is not, so compare against 2^63 with >=.
+        constexpr double kTwoPow63 = 9223372036854775808.0;
+        if (double_ >= kTwoPow63) {
+            return std::numeric_limits<int64_t>::max();
+        }
+        if (double_ < -kTwoPow63) {
+            return std::numeric_limits<int64_t>::min();
+        }
         return static_cast<int64_t>(double_);
     }
     return int_;
