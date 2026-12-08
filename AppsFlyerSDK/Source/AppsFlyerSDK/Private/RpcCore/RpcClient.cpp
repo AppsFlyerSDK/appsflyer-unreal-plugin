@@ -97,6 +97,34 @@ void RpcClient::shutdown() {
             log(LogLevel::Warning, "RPC worker shut down with " + std::to_string(dropped) + " queued call(s) dropped");
         }
     }
+    // The worker is joined, so nothing in pending_ can start any more.
+    failPendingCalls();
+}
+
+bool RpcClient::takePending(std::uint64_t id, PendingCall* out) {
+    std::lock_guard<std::mutex> lock(pendingMutex_);
+    const auto it = pending_.find(id);
+    if (it == pending_.end()) {
+        return false;
+    }
+    if (out != nullptr) {
+        *out = std::move(it->second);
+    }
+    pending_.erase(it);
+    return true;
+}
+
+void RpcClient::failPendingCalls() {
+    std::map<std::uint64_t, PendingCall> dropped;
+    {
+        std::lock_guard<std::mutex> lock(pendingMutex_);
+        dropped.swap(pending_);
+    }
+    for (auto& entry : dropped) {
+        completeOnGameThread(entry.second.task,
+                             RpcResult::failure(ErrorCode::kShutdown, "AppsFlyer RPC client shut down before the call ran"),
+                             std::move(entry.second.beforeFinish));
+    }
 }
 
 Platform RpcClient::platform() const {
@@ -123,7 +151,8 @@ std::shared_ptr<RpcTaskState> RpcClient::makeTask(Completion onComplete) {
 
 void RpcClient::completeOnGameThread(const std::shared_ptr<RpcTaskState>& task, RpcResult result,
                                      std::function<void(const RpcResult&)> beforeFinish) {
-    std::weak_ptr<RpcClient> weak = shared_from_this();
+    // weak_from_this: also called from ~RpcClient (via shutdown), where shared_from_this throws.
+    std::weak_ptr<RpcClient> weak = weak_from_this();
     config_.poster->post([weak, task, result, beforeFinish]() {
         if (beforeFinish) {
             beforeFinish(result);
@@ -143,17 +172,27 @@ void RpcClient::submit(const MethodSpec& method, JsonValue publicParams, const s
                              std::move(beforeFinish));
         return;
     }
+    std::uint64_t id = 0;
+    {
+        std::lock_guard<std::mutex> lock(pendingMutex_);
+        id = nextPendingId_++;
+        pending_[id] = PendingCall{task, beforeFinish};
+    }
     std::weak_ptr<RpcClient> weak = shared_from_this();
     const MethodSpec* spec = &method;  // points into the static method table
-    const bool accepted = config_.worker->post([weak, spec, publicParams, task, beforeFinish]() {
+    const bool accepted = config_.worker->post([weak, id, spec, publicParams]() {
         std::shared_ptr<RpcClient> strong = weak.lock();
         if (!strong) {
             return;
         }
+        PendingCall call;
+        if (!strong->takePending(id, &call)) {
+            return;  // already failed by shutdown
+        }
         RpcResult result = strong->runOnWorker(*spec, publicParams);
-        strong->completeOnGameThread(task, std::move(result), beforeFinish);
+        strong->completeOnGameThread(call.task, std::move(result), std::move(call.beforeFinish));
     });
-    if (!accepted) {
+    if (!accepted && takePending(id)) {
         completeOnGameThread(task, RpcResult::failure(ErrorCode::kShutdown, "AppsFlyer RPC worker is shut down"),
                              std::move(beforeFinish));
     }
@@ -312,7 +351,8 @@ RpcResult RpcClient::callWire(const MethodSpec& method, const JsonValue& publicP
     request.set("method", JsonValue::fromString(wire.wireMethod));
     request.set("params", wireParams);
     const std::string requestJson = request.toJson();
-    log(LogLevel::Verbose, "RPC request: " + requestJson);
+    // Method name only: params can carry the dev key and personal data.
+    log(LogLevel::Verbose, "RPC request: " + std::string(wire.wireMethod));
 
     std::string responseJson;
     RpcError transportError;
@@ -332,7 +372,8 @@ RpcResult RpcClient::callWire(const MethodSpec& method, const JsonValue& publicP
         return RpcResult::failure(transportError.code.empty() ? ErrorCode::kTransportError : transportError.code,
                                   transportError.message);
     }
-    log(LogLevel::Verbose, "RPC response: " + responseJson);
+    log(LogLevel::Verbose, "RPC response: " + std::string(wire.wireMethod) + " (" +
+                               std::to_string(responseJson.size()) + " bytes)");
     return decodeResponse(responseJson, method.result, *config_.codec);
 }
 
@@ -511,7 +552,8 @@ void RpcClient::onNativeEvent(const std::string& eventJson) {
     std::weak_ptr<RpcClient> weak = shared_from_this();
     config_.poster->post([weak, callbackName, payload]() {
         std::shared_ptr<RpcClient> strong = weak.lock();
-        if (!strong) {
+        // Also drop events that were queued for the game thread just before shutdown.
+        if (!strong || strong->shutdown_.load()) {
             return;
         }
         CallbackHandler handler;

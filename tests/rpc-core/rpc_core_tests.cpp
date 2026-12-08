@@ -11,9 +11,11 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <cstdio>
 #include <functional>
 #include <iostream>
+#include <limits>
 #include <memory>
 #include <string>
 #include <thread>
@@ -711,6 +713,85 @@ TEST("T-CORE-X2", "Calls after shutdown complete with shutdown") {
     h.client->shutdown();
     const RpcResult r = h.run("stop", parse("{\"isStopped\":true}"));
     CHECK_EQ(r.error.code, std::string(ErrorCode::kShutdown));
+}
+
+TEST("T-CORE-X5", "Shutdown fails queued calls and rolls back queued listeners") {
+    Harness h;
+    ScriptedTransport::Reply slow;
+    slow.delay = std::chrono::milliseconds(300);
+    h.transport->setReply("stop", slow);
+
+    bool firstDone = false;
+    RpcResult first;
+    h.client->execute("stop", parse("{\"isStopped\":false}"), [&](const RpcResult& r) {
+        first = r;
+        firstDone = true;
+    });
+    // Wait until the slow call is running, so the next two stay queued.
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+    while (h.transport->requests().empty() && std::chrono::steady_clock::now() < deadline) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+
+    bool queuedDone = false;
+    RpcResult queued;
+    h.client->execute("isStopped", JsonValue::object(), [&](const RpcResult& r) {
+        queued = r;
+        queuedDone = true;
+    });
+    bool listenerDone = false;
+    RpcResult listener;
+    h.client->registerListener("registerDeepLinkListener", {{"onDeepLinking", [](const JsonValue&) {}}},
+                               [&](const RpcResult& r) {
+                                   listener = r;
+                                   listenerDone = true;
+                               });
+
+    h.client->shutdown();
+    CHECK(h.pumpUntil([&] { return firstDone && queuedDone && listenerDone; }));
+    CHECK(first.success);  // the running call finishes normally
+    CHECK_EQ(queued.error.code, std::string(ErrorCode::kShutdown));
+    CHECK_EQ(listener.error.code, std::string(ErrorCode::kShutdown));
+    CHECK(!h.client->hasHandler("onDeepLinking"));  // rolled back like a failed register
+    const std::vector<std::string> expected = {"stop"};
+    CHECK(h.transport->wireMethods() == expected);
+}
+
+TEST("T-CORE-X6", "Events queued before shutdown are not delivered after it") {
+    Harness h;
+    int calls = 0;
+    CHECK(h.registerAndWait("registerDeepLinkListener", {{"onDeepLinking", [&](const JsonValue&) { ++calls; }}})
+              .success);
+    h.transport->emitEvent("{\"event\":\"onDeepLinking\",\"data\":{}}");
+    CHECK(h.poster->pending() == 1u);  // posted to the game thread, not run yet
+    h.client->shutdown();
+    h.poster->drain();
+    CHECK_EQ(calls, 0);
+}
+
+TEST("T-CORE-X7", "Request and response payloads are not logged") {
+    Harness h;
+    h.transport->setReply("getAppsFlyerUID", respond("{\"success\":true,\"data\":\"uid-secret\"}"));
+    CHECK(h.run("init", parse("{\"devKey\":\"SECRET-DEV-KEY\"}")).success);
+    CHECK(h.run("getAppsFlyerUID").success);
+    std::lock_guard<std::mutex> lock(h.logMutex);
+    for (const auto& entry : h.logs) {
+        CHECK(entry.second.find("SECRET-DEV-KEY") == std::string::npos);
+        CHECK(entry.second.find("uid-secret") == std::string::npos);
+    }
+}
+
+TEST("T-CORE-X8", "asInt on doubles that do not fit int64") {
+    const double inf = std::numeric_limits<double>::infinity();
+    CHECK_EQ(JsonValue::fromDouble(std::nan("")).asInt(), int64_t(0));
+    CHECK_EQ(JsonValue::fromDouble(inf).asInt(), int64_t(0));
+    CHECK_EQ(JsonValue::fromDouble(-inf).asInt(), int64_t(0));
+    CHECK_EQ(JsonValue::fromDouble(1e20).asInt(), std::numeric_limits<int64_t>::max());
+    CHECK_EQ(JsonValue::fromDouble(-1e20).asInt(), std::numeric_limits<int64_t>::min());
+    CHECK_EQ(JsonValue::fromDouble(9223372036854775808.0).asInt(), std::numeric_limits<int64_t>::max());
+    CHECK_EQ(JsonValue::fromDouble(-9223372036854775808.0).asInt(), std::numeric_limits<int64_t>::min());
+    CHECK_EQ(JsonValue::fromDouble(42.9).asInt(), int64_t(42));
+    CHECK_EQ(JsonValue::fromDouble(-42.9).asInt(), int64_t(-42));
 }
 
 TEST("T-CORE-X3", "Unsupported platform") {

@@ -67,8 +67,8 @@ bool FAppsFlyerStubTransport::executeBlocking(const std::string& requestJson, st
 		const auto Found = Responses.find(Method);
 		responseJson = Found != Responses.end() ? Found->second : std::string("{\"success\":true,\"data\":null}");
 	}
-	UE_LOG(LogAppsFlyerSDK, Verbose, TEXT("[SDK7 stub] %s -> %s"), *AppsFlyerRpcUnreal::FromUtf8(requestJson),
-	       *AppsFlyerRpcUnreal::FromUtf8(responseJson));
+	// Method name only: params can carry the dev key and personal data.
+	UE_LOG(LogAppsFlyerSDK, Verbose, TEXT("[SDK7 stub] %s"), *AppsFlyerRpcUnreal::FromUtf8(Method));
 	return true;
 }
 
