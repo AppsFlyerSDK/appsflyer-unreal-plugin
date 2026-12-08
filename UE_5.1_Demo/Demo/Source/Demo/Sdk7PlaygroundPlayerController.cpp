@@ -26,7 +26,7 @@ class FSdk7LogCapture final : public FOutputDevice
 {
 public:
 	FSdk7LogCapture()
-		: Categories({TEXT("LogAppsFlyerSDK"), TEXT("LogAppsFlyerSDKBlueprint"), TEXT("LogSdk7Playground"), TEXT("LogMainMenu")})
+		: Categories({TEXT("LogAppsFlyerSDK"), TEXT("LogSdk7Playground")})
 	{
 	}
 

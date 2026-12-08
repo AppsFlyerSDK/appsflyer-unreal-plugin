@@ -22,5 +22,5 @@
 	],
 	"EnabledByDefault": false,
     "RequiresBuildPlatform": true,
-	"PlatformAllowList" : [ "IOS", "Mac" ]
+	"PlatformAllowList" : [ "Android", "IOS", "Mac" ]
 }

@@ -1,0 +1,49 @@
+// Engine RPC bridge AAR: JNI-facing Kotlin entry between a game engine's C++ RPC core and
+// af-android-plugin-bridge. Engine-neutral: no Unreal or Cocos code.
+//
+// Versions match what the AAR runs against:
+// - AGP 8.6.1 and Gradle 8.7, as bundled with UE 5.7.
+// - Kotlin 2.0.21, the kotlin-stdlib that af-android-plugin-bridge 7.0.13 already brings.
+// The SDK dependencies are compileOnly: the AAR is shipped as a file, so the game build
+// (Unreal UPL) declares them. Keep them in sync with version/android-sdk-versions.json.
+
+plugins {
+    id 'com.android.library' version '8.6.1'
+    id 'org.jetbrains.kotlin.android' version '2.0.21'
+}
+
+android {
+    namespace 'com.appsflyer.engine.rpc'
+    compileSdk 34
+
+    defaultConfig {
+        minSdk 21
+        consumerProguardFiles 'consumer-rules.pro'
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+
+    kotlinOptions {
+        jvmTarget = '17'
+    }
+
+    testOptions {
+        // android.util.Log and Looper return defaults in JVM tests.
+        unitTests.returnDefaultValues = true
+    }
+}
+
+dependencies {
+    compileOnly platform('com.appsflyer:af-android-sdk-bom:7.0.4')
+    compileOnly 'com.appsflyer:af-android-sdk'
+    compileOnly 'com.appsflyer:af-android-plugin-bridge:7.0.13'
+
+    testImplementation 'junit:junit:4.13.2'
+    testImplementation 'org.json:json:20240303'
+    testImplementation platform('com.appsflyer:af-android-sdk-bom:7.0.4')
+    testImplementation 'com.appsflyer:af-android-sdk'
+    testImplementation 'com.appsflyer:af-android-plugin-bridge:7.0.13'
+}

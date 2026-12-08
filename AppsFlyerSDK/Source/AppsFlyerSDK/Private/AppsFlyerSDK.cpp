@@ -2,7 +2,6 @@
 
 #include "AppsFlyerSDK.h"
 #include "AppsFlyerSDKSettings.h"
-#include "AppsFlyerSDKBlueprint.h"
 
 #include "ISettingsModule.h"
 #include "RpcUnreal/AppsFlyerRpcUnreal.h"
@@ -39,11 +38,7 @@ void FAppsFlyerSDK::StartupModule()
         UE_LOG(LogAppsFlyerSDK, Display, TEXT("[StartupModule][RegisterSettings] Done"));
     }
 
-#if PLATFORM_ANDROID || PLATFORM_IOS
-    UAppsFlyerSDKBlueprint::configure();
-#endif
-
-    // SDK 7 RPC path (Phase 1: stub transport). Independent of the SDK 6 path above.
+    // SDK 7 RPC client: JNI transport on Android, stub transport elsewhere for now.
     AppsFlyerRpcUnreal::Startup();
 }
 

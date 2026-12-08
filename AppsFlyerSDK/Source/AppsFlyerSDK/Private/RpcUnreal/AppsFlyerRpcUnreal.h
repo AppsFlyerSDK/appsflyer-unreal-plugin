@@ -21,15 +21,15 @@ class FAppsFlyerStubTransport;
 
 namespace AppsFlyerRpcUnreal
 {
-	// Creates the client. Called from FAppsFlyerSDK::StartupModule. Phase 1 always uses the
-	// stub transport.
+	// Creates the client. Called from FAppsFlyerSDK::StartupModule. Android uses the JNI
+	// transport; iOS (until P2-05) and the editor use the stub transport.
 	void Startup();
 	// Stops the worker and releases the client. Calls made afterwards fail with not_started.
 	void Shutdown();
 	bool IsStarted();
 
 	std::shared_ptr<AppsFlyerRpc::RpcClient> GetClient();
-	// The stub transport, for the demo and Automation tests. Null before Startup.
+	// The stub transport, for the demo and Automation tests. Null before Startup and on Android.
 	std::shared_ptr<FAppsFlyerStubTransport> GetStubTransport();
 
 	// Runs `Method` and completes `OnComplete` once on the game thread.

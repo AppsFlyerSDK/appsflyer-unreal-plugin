@@ -8,6 +8,9 @@
 #include "Misc/ScopeLock.h"
 #include "RpcCore/RpcClient.h"
 #include "RpcUnreal/AppsFlyerRpcAdapters.h"
+#if PLATFORM_ANDROID
+#include "RpcUnreal/Android/AppsFlyerAndroidTransport.h"
+#endif
 
 #include <map>
 
@@ -16,16 +19,17 @@ namespace
 	FCriticalSection GAfRpcMutex;
 	std::shared_ptr<AppsFlyerRpc::RpcClient> GAfRpcClient;
 	std::shared_ptr<FAppsFlyerStubTransport> GAfRpcStub;
+#if PLATFORM_ANDROID
+	std::shared_ptr<FAppsFlyerAndroidTransport> GAfRpcAndroid;
+#endif
 
+#if !PLATFORM_ANDROID
+	// iOS and the editor. The editor uses the iOS wire names so the demo exercises a real table.
 	AppsFlyerRpc::Platform AfDefaultStubPlatform()
 	{
-#if PLATFORM_ANDROID
-		return AppsFlyerRpc::Platform::Android;
-#else
-		// iOS and the editor. The editor uses the iOS wire names so the demo exercises a real table.
 		return AppsFlyerRpc::Platform::Ios;
-#endif
 	}
+#endif
 
 	void AfLog(AppsFlyerRpc::LogLevel Level, const std::string& Message)
 	{
@@ -70,10 +74,17 @@ namespace AppsFlyerRpcUnreal
 		{
 			return;
 		}
-		GAfRpcStub = std::make_shared<FAppsFlyerStubTransport>(AfDefaultStubPlatform());
-
 		AppsFlyerRpc::ClientConfig Config;
+#if PLATFORM_ANDROID
+		GAfRpcAndroid = std::make_shared<FAppsFlyerAndroidTransport>();
+		Config.transport = GAfRpcAndroid;
+		const TCHAR* TransportName = TEXT("android transport");
+#else
+		// iOS gets its transport in P2-05; until then iOS and the editor use the stub.
+		GAfRpcStub = std::make_shared<FAppsFlyerStubTransport>(AfDefaultStubPlatform());
 		Config.transport = GAfRpcStub;
+		const TCHAR* TransportName = TEXT("stub transport");
+#endif
 		Config.poster = std::make_shared<FAppsFlyerGameThreadPoster>();
 		Config.codec = std::make_shared<FAppsFlyerJsonCodec>();
 		Config.pluginId = AppsFlyerPluginId;
@@ -82,10 +93,15 @@ namespace AppsFlyerRpcUnreal
 			return ToUtf8(FEngineVersion::Current().ToString(EVersionComponent::Patch));
 		};
 		Config.logger = &AfLog;
+		const AppsFlyerRpc::Platform Platform = Config.transport->platform();
 		GAfRpcClient = AppsFlyerRpc::RpcClient::create(MoveTemp(Config));
+#if PLATFORM_ANDROID
+		// The client has installed its event sink; events the bridge buffered before now are replayed.
+		GAfRpcAndroid->AttachEventSink();
+#endif
 
-		UE_LOG(LogAppsFlyerSDK, Log, TEXT("[SDK7] RPC client started (schema %s, stub transport, %s)"),
-		       *FromUtf8(AppsFlyerRpc::schemaVersion()), *FromUtf8(AppsFlyerRpc::platformName(GAfRpcStub->platform())));
+		UE_LOG(LogAppsFlyerSDK, Log, TEXT("[SDK7] RPC client started (schema %s, %s, %s)"),
+		       *FromUtf8(AppsFlyerRpc::schemaVersion()), TransportName, *FromUtf8(AppsFlyerRpc::platformName(Platform)));
 	}
 
 	void Shutdown()
@@ -96,6 +112,13 @@ namespace AppsFlyerRpcUnreal
 			Client = MoveTemp(GAfRpcClient);
 			GAfRpcClient.reset();
 			GAfRpcStub.reset();
+#if PLATFORM_ANDROID
+			if (GAfRpcAndroid)
+			{
+				GAfRpcAndroid->DetachEventSink();
+			}
+			GAfRpcAndroid.reset();
+#endif
 		}
 		if (Client)
 		{
