@@ -22,5 +22,5 @@
 	],
 	"EnabledByDefault": false,
     "RequiresBuildPlatform": true,
-	"WhitelistPlatforms" : [ "IOS" ]
+	"PlatformAllowList" : [ "IOS", "Mac" ]
 }

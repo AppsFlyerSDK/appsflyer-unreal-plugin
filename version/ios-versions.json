@@ -1,0 +1,7 @@
+{
+  "minimumIos": "15.0",
+  "appsflyerAppleRpc": "7.0.41",
+  "appsflyerFrameworkStatic": "7.0.4",
+  "productRpc": "AppsFlyerRPC",
+  "productFramework": "AppsFlyerLib-Static"
+}
