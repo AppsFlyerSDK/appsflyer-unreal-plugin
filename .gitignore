@@ -77,3 +77,5 @@ Plugins/*/Intermediate/*
 
 # Cache files for the editor to use
 DerivedDataCache/*
+# AI delivery workflow: generated quiz files (/af-quiz-me)
+output.af-quiz-me/
