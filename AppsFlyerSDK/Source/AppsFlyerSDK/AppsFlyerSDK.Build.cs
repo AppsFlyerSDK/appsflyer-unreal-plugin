@@ -22,33 +22,35 @@ public class AppsFlyerSDK : ModuleRules
 
 		if (Target.Platform == UnrealTargetPlatform.IOS)
 		{
-			PublicSystemLibraryPaths.AddRange(
-				new string[] { 
-					GetSwiftStandardLibraryLinkPath("iphoneos"), 
-					"/usr/lib/swift"
+			// SDK 7: AppsFlyerRPC (Swift, static) and AppsFlyerLib-Static, as vendor xcframework zips.
+			// scripts/fetch-ios-frameworks.sh downloads them; UBT unpacks each zip and links the
+			// slice for the target. The iOS toolchain already adds the Swift runtime search path;
+			// /usr/lib/swift resolves inside the SDK and holds the OS Swift libraries.
+			PublicAdditionalFrameworks.Add(new Framework("AppsFlyerRPC", "../ThirdParty/iOS/AppsFlyerRPC.xcframework.zip"));
+			PublicAdditionalFrameworks.Add(new Framework("AppsFlyerLib", "../ThirdParty/iOS/AppsFlyerLib.xcframework.zip"));
+			PublicSystemLibraryPaths.Add("/usr/lib/swift");
+			// FIOSCoreDelegates::OnOpenURL for deep links.
+			PrivateDependencyModuleNames.Add("ApplicationCore");
+			// Private/RpcUnreal/IOS/AppsFlyerUnrealRpcBridge.swift sees AppsFlyerRPCBridge through
+			// this header. C++ declares the Swift class by hand (AppsFlyerIOSTransport.cpp) rather
+			// than including the UBT-generated AppsFlyerSDK-Swift.h, which UE 5.7 never regenerates.
+			SwiftInteropHeader = Path.Combine(ModuleDirectory, "Private/RpcUnreal/IOS/AppsFlyerRpcSwiftInterop.h");
+
+			PublicFrameworks.AddRange(
+				new string[]
+				{
+					"AdSupport",
+					"AdServices",
+					"AppTrackingTransparency",
+					"CoreTelephony",
+					"Security",
+					"StoreKit",
+					"SystemConfiguration",
+					"CFNetwork"
 				}
 			);
 
-			PublicAdditionalFrameworks.Add(
-			    new Framework(
-			        "AppsFlyerLib",
-			        "../ThirdParty/iOS/AppsFlyerLib.embeddedframework.zip"
-			    )
-			);
-
-			PublicFrameworks.AddRange(
-			    new string[]
-			{
-				"AdSupport",
-				"iAd",
-				"CoreTelephony",
-				"Security",
-				"SystemConfiguration",
-				"CFNetwork"
-			}
-			);
-
-			//UPL
+			// Unreal Plugin Language
 			string PluginPath = Utils.MakePathRelativeTo(ModuleDirectory, Target.RelativeEnginePath);
 			AdditionalPropertiesForReceipt.Add("IOSPlugin", Path.Combine(PluginPath, "AppsFlyer_UPL_IOS.xml"));
 		}
@@ -60,12 +62,6 @@ public class AppsFlyerSDK : ModuleRules
 			// JNI
 			PublicIncludePathModuleNames.Add("Launch");
 		}
-	}
-
-	private static string GetSwiftStandardLibraryLinkPath(string PlatformPath)
-	{
-		string XcodeRoot = Utils.RunLocalProcessAndReturnStdOut("/usr/bin/xcode-select", "--print-path");
-		return  $"{XcodeRoot}/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift/{PlatformPath}";
 	}
 }
 }

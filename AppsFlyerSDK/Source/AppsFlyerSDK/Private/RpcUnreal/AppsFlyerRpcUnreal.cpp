@@ -10,6 +10,8 @@
 #include "RpcUnreal/AppsFlyerRpcAdapters.h"
 #if PLATFORM_ANDROID
 #include "RpcUnreal/Android/AppsFlyerAndroidTransport.h"
+#elif PLATFORM_IOS
+#include "RpcUnreal/IOS/AppsFlyerIOSTransport.h"
 #endif
 
 #include <map>
@@ -21,10 +23,12 @@ namespace
 	std::shared_ptr<FAppsFlyerStubTransport> GAfRpcStub;
 #if PLATFORM_ANDROID
 	std::shared_ptr<FAppsFlyerAndroidTransport> GAfRpcAndroid;
+#elif PLATFORM_IOS
+	std::shared_ptr<FAppsFlyerIOSTransport> GAfRpcIOS;
 #endif
 
-#if !PLATFORM_ANDROID
-	// iOS and the editor. The editor uses the iOS wire names so the demo exercises a real table.
+#if !PLATFORM_ANDROID && !PLATFORM_IOS
+	// The editor and desktop. They use the iOS wire names so the demo exercises a real table.
 	AppsFlyerRpc::Platform AfDefaultStubPlatform()
 	{
 		return AppsFlyerRpc::Platform::Ios;
@@ -79,8 +83,12 @@ namespace AppsFlyerRpcUnreal
 		GAfRpcAndroid = std::make_shared<FAppsFlyerAndroidTransport>();
 		Config.transport = GAfRpcAndroid;
 		const TCHAR* TransportName = TEXT("android transport");
+#elif PLATFORM_IOS
+		GAfRpcIOS = std::make_shared<FAppsFlyerIOSTransport>();
+		Config.transport = GAfRpcIOS;
+		const TCHAR* TransportName = TEXT("ios transport");
 #else
-		// iOS gets its transport in P2-05; until then iOS and the editor use the stub.
+		// The editor and desktop have no native SDK: the stub answers every call.
 		GAfRpcStub = std::make_shared<FAppsFlyerStubTransport>(AfDefaultStubPlatform());
 		Config.transport = GAfRpcStub;
 		const TCHAR* TransportName = TEXT("stub transport");
@@ -98,6 +106,9 @@ namespace AppsFlyerRpcUnreal
 #if PLATFORM_ANDROID
 		// The client has installed its event sink; events the bridge buffered before now are replayed.
 		GAfRpcAndroid->AttachEventSink();
+#elif PLATFORM_IOS
+		// Queued on the main queue ahead of the first call, so the handler is in place before any event.
+		GAfRpcIOS->AttachEventSink();
 #endif
 
 		UE_LOG(LogAppsFlyerSDK, Log, TEXT("[SDK7] RPC client started (schema %s, %s, %s)"),
@@ -118,6 +129,12 @@ namespace AppsFlyerRpcUnreal
 				GAfRpcAndroid->DetachEventSink();
 			}
 			GAfRpcAndroid.reset();
+#elif PLATFORM_IOS
+			if (GAfRpcIOS)
+			{
+				GAfRpcIOS->DetachEventSink();
+			}
+			GAfRpcIOS.reset();
 #endif
 		}
 		if (Client)

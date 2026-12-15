@@ -3,5 +3,9 @@
   "appsflyerAppleRpc": "7.0.41",
   "appsflyerFrameworkStatic": "7.0.4",
   "productRpc": "AppsFlyerRPC",
-  "productFramework": "AppsFlyerLib-Static"
+  "productFramework": "AppsFlyerLib-Static",
+  "appsflyerAppleRpcUrl": "https://github.com/AppsFlyerSDK/appsflyer-apple-rpc/releases/download/7.0.41/AppsFlyerRPC-static.xcframework.zip",
+  "appsflyerAppleRpcSha256": "4c44d2454f065cb5ca9d740d7fd403ec0c47961eb8bf6532da5dda9d82a96709",
+  "appsflyerFrameworkStaticUrl": "https://github.com/AppsFlyerSDK/AppsFlyerFramework/releases/download/7.0.4/AppsFlyerLib-Static-SPM.xcframework.zip",
+  "appsflyerFrameworkStaticSha256": "e5c280b1b62ae5f31859d064d80fd21aab69b85f1e398125a2bcce395a763eb3"
 }
