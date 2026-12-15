@@ -5,6 +5,7 @@
 
 #include "ISettingsModule.h"
 #include "RpcUnreal/AppsFlyerRpcUnreal.h"
+#include "Settings/AppsFlyerAutoInit.h"
 
 DEFINE_LOG_CATEGORY(LogAppsFlyerSDK);
 
@@ -40,6 +41,11 @@ void FAppsFlyerSDK::StartupModule()
 
     // SDK 7 RPC client: JNI transport on Android, stub transport elsewhere for now.
     AppsFlyerRpcUnreal::Startup();
+
+#if PLATFORM_ANDROID || PLATFORM_IOS
+    // Settings-driven start. Does nothing without a dev key, so a game can run the chain itself.
+    AppsFlyerAutoInit::RunFromProjectSettings();
+#endif
 }
 
 void FAppsFlyerSDK::ShutdownModule()
