@@ -177,7 +177,7 @@ public:
 	static FAppsFlyerTask SetIsUpdate(bool bIsUpdate, TFunction<void(const FAppsFlyerResult&)> OnComplete = nullptr);
 
 	/** Schema method `setLogLevel`. */
-	static FAppsFlyerTask SetLogLevel(EAppsFlyerLogLevel LogLevel, TFunction<void(const FAppsFlyerResult&)> OnComplete = nullptr);
+	static FAppsFlyerTask SetLogLevel(EAppsFlyerLogLevel InLogLevel, TFunction<void(const FAppsFlyerResult&)> OnComplete = nullptr);
 
 	/** Schema method `setMinTimeBetweenSessions`. */
 	static FAppsFlyerTask SetMinTimeBetweenSessions(int64 Seconds, TFunction<void(const FAppsFlyerResult&)> OnComplete = nullptr);

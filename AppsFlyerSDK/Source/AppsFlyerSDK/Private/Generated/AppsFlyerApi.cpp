@@ -355,10 +355,10 @@ FAppsFlyerTask FAppsFlyerApi::SetIsUpdate(bool bIsUpdate, TFunction<void(const F
 	return AppsFlyerRpcUnreal::Execute<FAppsFlyerResult>("setIsUpdate", PublicParams, MoveTemp(OnComplete));
 }
 
-FAppsFlyerTask FAppsFlyerApi::SetLogLevel(EAppsFlyerLogLevel LogLevel, TFunction<void(const FAppsFlyerResult&)> OnComplete)
+FAppsFlyerTask FAppsFlyerApi::SetLogLevel(EAppsFlyerLogLevel InLogLevel, TFunction<void(const FAppsFlyerResult&)> OnComplete)
 {
 	AppsFlyerRpc::JsonValue PublicParams = AppsFlyerRpc::JsonValue::object();
-	PublicParams.set("logLevel", AppsFlyerRpc::JsonValue::fromString(AppsFlyerSchemaKey(LogLevel)));
+	PublicParams.set("logLevel", AppsFlyerRpc::JsonValue::fromString(AppsFlyerSchemaKey(InLogLevel)));
 	return AppsFlyerRpcUnreal::Execute<FAppsFlyerResult>("setLogLevel", PublicParams, MoveTemp(OnComplete));
 }
 

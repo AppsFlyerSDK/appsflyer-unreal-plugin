@@ -235,7 +235,7 @@ public:
 
 	/** Schema method `setLogLevel`. */
 	UFUNCTION(BlueprintCallable, Category = "AppsFlyer|SDK 7", meta = (DisplayName = "setLogLevel", AutoCreateRefTerm = "OnComplete"))
-	static void SetLogLevel(EAppsFlyerLogLevel LogLevel, const FAppsFlyerResultDelegate& OnComplete);
+	static void SetLogLevel(EAppsFlyerLogLevel InLogLevel, const FAppsFlyerResultDelegate& OnComplete);
 
 	/** Schema method `setMinTimeBetweenSessions`. */
 	UFUNCTION(BlueprintCallable, Category = "AppsFlyer|SDK 7", meta = (DisplayName = "setMinTimeBetweenSessions", AutoCreateRefTerm = "OnComplete"))

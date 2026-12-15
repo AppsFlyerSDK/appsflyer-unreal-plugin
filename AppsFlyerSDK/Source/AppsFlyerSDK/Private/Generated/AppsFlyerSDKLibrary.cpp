@@ -276,9 +276,9 @@ void UAppsFlyerSDKLibrary::SetIsUpdate(bool bIsUpdate, const FAppsFlyerResultDel
 	FAppsFlyerApi::SetIsUpdate(bIsUpdate, AppsFlyerRpcUnreal::Bind(OnComplete));
 }
 
-void UAppsFlyerSDKLibrary::SetLogLevel(EAppsFlyerLogLevel LogLevel, const FAppsFlyerResultDelegate& OnComplete)
+void UAppsFlyerSDKLibrary::SetLogLevel(EAppsFlyerLogLevel InLogLevel, const FAppsFlyerResultDelegate& OnComplete)
 {
-	FAppsFlyerApi::SetLogLevel(LogLevel, AppsFlyerRpcUnreal::Bind(OnComplete));
+	FAppsFlyerApi::SetLogLevel(InLogLevel, AppsFlyerRpcUnreal::Bind(OnComplete));
 }
 
 void UAppsFlyerSDKLibrary::SetMinTimeBetweenSessions(int64 Seconds, const FAppsFlyerResultDelegate& OnComplete)

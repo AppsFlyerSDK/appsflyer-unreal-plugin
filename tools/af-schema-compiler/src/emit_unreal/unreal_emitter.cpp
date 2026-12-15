@@ -35,6 +35,14 @@ std::string memberName(const FieldModel& field) {
     return (field.kind == FieldKind::Bool ? "b" : "") + pascalCase(field.name);
 }
 
+// Function parameter name. Engine globals with the same name (e.g. the LogLevel log category in
+// EngineLogs.h) make clang's -Wshadow fail editor builds, so those get UE's "In" prefix.
+std::string paramName(const FieldModel& field) {
+    static const std::set<std::string> kEngineGlobals = {"LogLevel"};
+    const std::string name = memberName(field);
+    return kEngineGlobals.count(name) ? "In" + name : name;
+}
+
 std::string flagName(const FieldModel& field) {
     return "bHas" + pascalCase(field.name);
 }
@@ -227,9 +235,9 @@ private:
 
     std::string paramDecl(const FieldModel& f) const {
         if (passByValue(f)) {
-            return valueType(f) + " " + memberName(f);
+            return valueType(f) + " " + paramName(f);
         }
-        return "const " + valueType(f) + "& " + memberName(f);
+        return "const " + valueType(f) + "& " + paramName(f);
     }
 
     std::string enumMember(const std::string& enumName, const std::string& key) const {
@@ -302,7 +310,7 @@ private:
                             const std::string& indent) const {
         std::ostringstream s;
         const std::string key = cppString(f.name);
-        const std::string value = encodeExpr(f, object + memberName(f));
+        const std::string value = encodeExpr(f, object.empty() ? paramName(f) : object + memberName(f));
         std::string current = indent;
         if (f.kind == FieldKind::AnyObject) {
             s << indent << "if (" << object << jsonOverrideName(f) << ".IsValid())\n"
@@ -563,11 +571,11 @@ private:
         } else if (const FieldModel* scalar = scalarField(m)) {
             params.push_back(paramDecl(*scalar));
             if (!passByValue(*scalar)) {
-                autoRef.push_back(memberName(*scalar));
+                autoRef.push_back(paramName(*scalar));
             }
             const std::string bpDefault = blueprintDefault(*scalar);
             if (scalar->hasDefault) {
-                defaults.push_back("CPP_Default_" + memberName(*scalar) + " = " + cppString(bpDefault));
+                defaults.push_back("CPP_Default_" + paramName(*scalar) + " = " + cppString(bpDefault));
             }
         } else if (const StructModel* s = model_.paramsOf(m)) {
             params.push_back("const " + unrealStructName(*s) + "& Params");
@@ -633,7 +641,7 @@ private:
                     c << "AppsFlyerRpcUnreal::Bind(" << pascalCase(cb.name) << "), ";
                 }
             } else if (const FieldModel* scalar = scalarField(*m)) {
-                c << memberName(*scalar) << ", ";
+                c << paramName(*scalar) << ", ";
             } else if (model_.paramsOf(*m) != nullptr) {
                 c << "Params, ";
             }
