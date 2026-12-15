@@ -1,0 +1,74 @@
+# Demo QA auto-run and E2E runner
+
+The Demo project (`UE_5.1_Demo/Demo`) has a QA mode that calls the SDK 7 API in a fixed order without any taps, and prints each result as an `[AF_QA]` line. `scripts/af-scenario-runner.sh` installs the build, launches it, sends deep links, collects those lines and checks them against [`.af-e2e/test-plan.json`](../.af-e2e/test-plan.json). The runner and the plan come from the Cocos2d-x plugin, with the same log contract, so a single pipeline step can drive both plugins.
+
+## What the auto-run covers
+
+`Source/Demo/AfQa/AfQaAutoRun.cpp` makes these calls, in this order:
+
+1. `registerDeepLinkListener` and `registerConversionListener`.
+2. Before start: `enableDebug`, `setCustomerUserId`, `setCurrencyCode`, `setAdditionalData` and `setConsentData`.
+3. `init`, then `start(awaitResponse)` on session ready.
+4. `getSdkVersion` and `getAppsFlyerUID`.
+5. Events: `qa_demo_launch`, `af_purchase`, `af_content_view`, `qa_custom_purchase` and `qa_identity_check`. `qa_custom_purchase` carries a number and a nested map through `EventValuesJson`.
+6. `logAdRevenue`.
+7. `stop(true)`, `qa_suppressed`, `stop(false)` and `qa_resumed`.
+8. The run ends with `[AF_QA][AUTO_APIS] --- Auto run complete ---`.
+
+QA mode does not show the ATT prompt.
+
+| Plan phase | Scenario | Fresh install |
+| --- | --- | --- |
+| `phase_1` | Cold launch: every step above, `is_first_launch=true`, no errors. | yes |
+| `phase_2` | Background deep link `demo://deeplink?deep_link_value=qa_deeplink_bg…` gives `status=FOUND`. | no |
+| `phase_3` | Foreground deep link (`qa_deeplink_fg`) after a fresh install. | yes |
+| `phase_4` | Custom event with a number and a nested map. | no |
+| `phase_5` | Identity: customer user id, currency and additional data. | yes |
+| `phase_6` | `stop` toggle: the suppressed event gets no response, and the resumed event succeeds. | no |
+
+## Credentials and the QA switch
+
+The Demo runs in QA mode when the package contains `Content/AfQa/af-qa.env`, which holds `DEV_KEY=` and `APP_ID=`. `scripts/ue-prepare-qa-env.sh` writes that file:
+
+- from the `ENV_FILE` environment variable in CI (a secret holding the whole file);
+- otherwise from the repo `.env` (start from `.af-e2e/env.example`).
+
+`.env` and `Content/AfQa/` are gitignored. `DefaultGame.ini` stages `AfQa` as a loose file.
+
+Without `af-qa.env` the Demo behaves as usual: ATT, then start, then the tiles. To remove the file, run `scripts/ue-prepare-qa-env.sh --clean`.
+
+## Logs
+
+`AfQaLog` writes each line to:
+
+- the UE log;
+- logcat, under the tag `AF_QA`;
+- NSLog on iOS;
+- `af_qa_logs.txt` in the app's private storage:
+  - Android: the internal `files/` directory, read by the runner with `adb shell run-as`;
+  - iOS: `Documents/`, read by the runner from the simulator container or with `devicectl device copy from`.
+
+## Run locally
+
+Prerequisites: `jq`, UE 5.7 and a connected device. For iOS, also Xcode 26.4 to build.
+
+```bash
+cp .af-e2e/env.example .env        # fill in DEV_KEY and APP_ID
+
+# Android (a device or emulator under adb; the APK carries its data, no OBB)
+./scripts/ue-build-e2e.sh android
+./scripts/af-scenario-runner.sh --platform android --plan .af-e2e/test-plan.json
+
+# iOS on a physical iPhone (unlocked, trusted)
+./scripts/ue-build-e2e.sh ios
+XCODE_DEVICE=/Applications/Xcode_27.app ./scripts/af-scenario-runner.sh --platform ios --ios-device auto --plan .af-e2e/test-plan.json
+```
+
+Add `--phase phase_2` to run one phase. Reports are written to `.af-e2e/reports/` (gitignored), with one log file per phase.
+
+## Notes
+
+- **iOS deep-link phases.** These phases launch the app with `-deepLinkURL <url>`. The QA auto-run passes that URL to the SDK as an `openURL`, which is the same path as a real custom-scheme open.
+- **Android deep links.** The Demo's activity has an intent filter for the scheme `demo` with host `deeplink`.
+- **iOS HTTP checks.** iOS has no HTTP status lines to read, so the plan counts the `[AF_QA] … result: SUCCESS` lines of awaited events instead. The same applies on a simulator and on a device.
+- **Local config.** A local `Config/<Platform>/<Platform>Engine.ini` with a dev key also starts the plugin's auto-init. The QA run then logs `[AF_QA][init] error:` if a second `init` is refused, and phase 1 treats that line as a failure. CI has no local ini.
