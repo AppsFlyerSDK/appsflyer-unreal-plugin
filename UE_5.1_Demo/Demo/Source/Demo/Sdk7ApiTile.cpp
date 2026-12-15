@@ -11,6 +11,7 @@
 #include "Engine/StaticMesh.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
+#include "Misc/ConfigCacheIni.h"
 #include "UObject/ConstructorHelpers.h"
 
 DEFINE_LOG_CATEGORY(LogSdk7Playground);
@@ -21,6 +22,13 @@ const FLinearColor IdleColor(0.10f, 0.32f, 0.85f);
 const FLinearColor PendingColor(0.95f, 0.70f, 0.10f);
 const FLinearColor SuccessColor(0.10f, 0.75f, 0.30f);
 const FLinearColor ErrorColor(0.90f, 0.15f, 0.15f);
+
+// Plate colors are linear and the plates are lit by a bright, near-white scene, so
+// they stay deep: the popup colors above wash out to pastel on the floor.
+const FLinearColor TileIdleColor(0.012f, 0.035f, 0.16f);
+const FLinearColor TilePendingColor(0.30f, 0.13f, 0.0f);
+const FLinearColor TileSuccessColor(0.0f, 0.16f, 0.04f);
+const FLinearColor TileErrorColor(0.28f, 0.01f, 0.01f);
 }
 
 ASdk7ApiTile::ASdk7ApiTile()
@@ -62,7 +70,7 @@ void ASdk7ApiTile::BeginPlay()
 {
 	Super::BeginPlay();
 	PlateMaterial = Plate->CreateDynamicMaterialInstance(0);
-	SetTileColor(IdleColor);
+	SetTileColor(TileIdleColor);
 	Trigger->OnComponentBeginOverlap.AddDynamic(this, &ASdk7ApiTile::OnTileBeginOverlap);
 	Trigger->OnComponentEndOverlap.AddDynamic(this, &ASdk7ApiTile::OnTileEndOverlap);
 }
@@ -153,10 +161,40 @@ void ASdk7ApiTile::Invoke()
 	{
 	case ESdk7DemoCall::Init:
 	{
+		// Same values as auto-init: the AppsFlyer SDK plugin settings. Read through GConfig
+		// because UAppsFlyerSDKSettings is not exported from the plugin module.
+		const TCHAR* Section = TEXT("/Script/AppsFlyerSDK.AppsFlyerSDKSettings");
+		FString DevKey;
+		FString AppleAppId;
+		GConfig->GetString(Section, TEXT("appsFlyerDevKey"), DevKey, GEngineIni);
+		GConfig->GetString(Section, TEXT("appleAppID"), AppleAppId, GEngineIni);
+#if PLATFORM_IOS
+		FString DevKeyIOS;
+		GConfig->GetString(Section, TEXT("appsFlyerDevKeyIOS"), DevKeyIOS, GEngineIni);
+		if (!DevKeyIOS.TrimStartAndEnd().IsEmpty())
+		{
+			DevKey = DevKeyIOS;
+		}
+#endif
+		DevKey.TrimStartAndEndInline();
+		AppleAppId.TrimStartAndEndInline();
+
 		FAppsFlyerInitParams Params;
-		Params.DevKey = TEXT("DEMO_DEV_KEY");
-		Params.SetAppId(TEXT("id123456789"));
-		RequestText = TEXT("devKey = \"DEMO_DEV_KEY\"\nappId = \"id123456789\"");
+		Params.DevKey = DevKey;
+#if PLATFORM_IOS
+		Params.SetAppId(AppleAppId);
+#endif
+		// The tile text is shown on screen and logged: never print the whole key.
+		const FString MaskedKey = DevKey.Len() > 4
+			? DevKey.Left(2) + FString::ChrN(DevKey.Len() - 4, TEXT('*')) + DevKey.Right(2)
+			: FString(DevKey.IsEmpty() ? TEXT("<empty>") : TEXT("****"));
+#if PLATFORM_IOS
+		RequestText = FString::Printf(TEXT("devKey = \"%s\"\nappId = \"%s\""), *MaskedKey,
+			AppleAppId.IsEmpty() ? TEXT("<empty>") : *AppleAppId);
+#else
+		// Android sends no appId: the SDK uses the package name.
+		RequestText = FString::Printf(TEXT("devKey = \"%s\""), *MaskedKey);
+#endif
 		UAppsFlyerSDKLibrary::Init(Params, OnResult);
 		break;
 	}
@@ -247,7 +285,7 @@ void ASdk7ApiTile::Invoke()
 	}
 
 	UE_LOG(LogSdk7Playground, Display, TEXT("-> %s | %s"), *MethodName(Call), *RequestText.Replace(TEXT("\n"), TEXT(", ")));
-	SetTileColor(PendingColor);
+	SetTileColor(TilePendingColor);
 	if (ASdk7PlaygroundPlayerController* PC = GetPlayerController())
 	{
 		PC->ShowPopup(this, MethodName(Call), RequestText, TEXT("waiting for the response..."), PendingColor);
@@ -271,7 +309,7 @@ void ASdk7ApiTile::HandleBoolResult(const FAppsFlyerBoolResult& Result)
 
 void ASdk7ApiTile::HandleListenerEvent(const FAppsFlyerCallbackPayload& Payload)
 {
-	UE_LOG(LogSdk7Playground, Display, TEXT("<- onDeepLinking event | %s"), *Payload.DataJson);
+	UE_LOG(LogSdk7Playground, Display, TEXT("[AF_DeepLink] <- onDeepLinking event (tile listener) | %s"), *Payload.DataJson);
 	if (ASdk7PlaygroundPlayerController* PC = GetPlayerController())
 	{
 		PC->ShowPopup(this, TEXT("onDeepLinking (event)"), TEXT("listener callback"), Payload.DataJson, SuccessColor, true);
@@ -292,7 +330,7 @@ void ASdk7ApiTile::ShowResponse(const FAppsFlyerResult& Result, const FString& E
 
 	UE_LOG(LogSdk7Playground, Display, TEXT("<- %s | %s"), *MethodName(Call), *Response.Replace(TEXT("\n"), TEXT(", ")));
 	const FLinearColor Color = Result.bSuccess ? SuccessColor : ErrorColor;
-	SetTileColor(Color);
+	SetTileColor(Result.bSuccess ? TileSuccessColor : TileErrorColor);
 	if (ASdk7PlaygroundPlayerController* PC = GetPlayerController())
 	{
 		PC->ShowPopup(this, MethodName(Call), RequestText, Response, Color);

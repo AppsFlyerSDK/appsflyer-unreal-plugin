@@ -12,6 +12,12 @@ public class Demo : ModuleRules
 
 		PrivateDependencyModuleNames.AddRange(new string[] { "Slate", "SlateCore" });
 
+		if (Target.Platform == UnrealTargetPlatform.IOS)
+		{
+			// ATT prompt before the SDK start (DemoAppsFlyerStart.cpp).
+			PublicFrameworks.Add("AppTrackingTransparency");
+		}
+
 		// Uncomment if you are using online features
 		// PrivateDependencyModuleNames.Add("OnlineSubsystem");
 
