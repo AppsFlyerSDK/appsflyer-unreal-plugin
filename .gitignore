@@ -81,3 +81,8 @@ DerivedDataCache/*
 schema/gar.local.env
 tools/af-schema-compiler/build/
 tests/rpc-core/build/
+
+# QA E2E: credentials stay local (scripts/ue-prepare-qa-env.sh writes them from .env or ENV_FILE)
+.env
+UE_5.1_Demo/Demo/Content/AfQa/
+.af-e2e/reports/

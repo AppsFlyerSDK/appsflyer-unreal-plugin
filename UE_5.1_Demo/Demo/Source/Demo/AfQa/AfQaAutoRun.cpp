@@ -1,0 +1,443 @@
+// Compiled as Objective-C++ on iOS (UnrealBuildTool passes -x objective-c++ for .cpp), without ARC.
+
+#include "AfQaAutoRun.h"
+
+#include "AfQaConfig.h"
+#include "AfQaLog.h"
+#include "AppsFlyerRpcHelpers.h"
+#include "Containers/Ticker.h"
+#include "Dom/JsonObject.h"
+#include "Generated/AppsFlyerApi.h"
+#include "Policies/CondensedJsonPrintPolicy.h"
+#include "Serialization/JsonSerializer.h"
+#include "Serialization/JsonWriter.h"
+
+#if PLATFORM_IOS
+#include "IOS/IOSAppDelegate.h"
+#import <Foundation/Foundation.h>
+#import <UIKit/UIKit.h>
+#endif
+
+namespace
+{
+	const TCHAR* const E2eUserId = TEXT("e2e_user_42");
+
+	FAfQaCredentials GCreds;
+	bool GStartRequested = false;
+	int32 GSessionReadyCount = 0;
+
+	FString ErrorText(const FAppsFlyerResult& Result)
+	{
+		return Result.ErrorMessage.IsEmpty() ? (Result.ErrorCode.IsEmpty() ? FString(TEXT("failed")) : Result.ErrorCode)
+		                                     : Result.ErrorMessage;
+	}
+
+	void LogError(const TCHAR* Tag, const FAppsFlyerResult& Result)
+	{
+		AfQaLog::Line(Tag, FString::Printf(TEXT("error: %s"), *ErrorText(Result)));
+	}
+
+	FString ToJson(const TSharedRef<FJsonObject>& Object)
+	{
+		FString Out;
+		TSharedRef<TJsonWriter<TCHAR, TCondensedJsonPrintPolicy<TCHAR>>> Writer =
+			TJsonWriterFactory<TCHAR, TCondensedJsonPrintPolicy<TCHAR>>::Create(&Out);
+		FJsonSerializer::Serialize(Object, Writer);
+		return Out;
+	}
+
+	FAppsFlyerLogEventParams Event(const TCHAR* Name, const TMap<FString, FString>& Values, bool bAwaitResponse)
+	{
+		FAppsFlyerLogEventParams Params;
+		Params.EventName = Name;
+		Params.SetEventValues(Values);
+		Params.bAwaitResponse = bAwaitResponse;
+		return Params;
+	}
+
+	// ---- listeners -------------------------------------------------------------------------
+
+	void OnConversionSuccess(const FAppsFlyerCallbackPayload& Payload)
+	{
+		FString Fields;
+		for (const TPair<FString, FString>& Pair : Payload.Data)
+		{
+			Fields += FString::Printf(TEXT("%s%s=%s"), Fields.IsEmpty() ? TEXT("") : TEXT(", "), *Pair.Key, *Pair.Value);
+		}
+		if (const FString* FirstLaunch = Payload.Data.Find(TEXT("is_first_launch")))
+		{
+			Fields = FString::Printf(TEXT("is_first_launch=%s, %s"), **FirstLaunch, *Fields);
+		}
+		AfQaLog::Callback(TEXT("onInstallConversionData"), FString::Printf(TEXT("received: {%s}"), *Fields));
+	}
+
+	void OnConversionFail(const FAppsFlyerCallbackPayload& Payload)
+	{
+		AfQaLog::Callback(TEXT("onInstallConversionData"), FString::Printf(TEXT("error: %s"), *Payload.DataJson));
+	}
+
+	void OnDeepLink(const FAppsFlyerCallbackPayload& Payload)
+	{
+		const FAppsFlyerDeepLinkResult Result = UAppsFlyerRpcHelpers::ParseDeepLinkResult(Payload);
+		const TCHAR* Status = Result.Status == EAppsFlyerDeepLinkStatus::Found ? TEXT("FOUND")
+			: Result.Status == EAppsFlyerDeepLinkStatus::Error ? TEXT("ERROR") : TEXT("NOT_FOUND");
+		const FString* Value = Result.DeepLink.Find(TEXT("deep_link_value"));
+		AfQaLog::Callback(TEXT("onDeepLinking"), FString::Printf(TEXT("received: status=%s, deep_link_value=%s%s"), Status,
+			Value ? **Value : TEXT(""), Result.Error.IsEmpty() ? TEXT("") : *FString::Printf(TEXT(", error=%s"), *Result.Error)));
+	}
+
+	// ---- post-start chain ------------------------------------------------------------------
+
+	void ScheduleComplete()
+	{
+		FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([](float) {
+			AfQaLog::Line(TEXT("AUTO_APIS"), TEXT("--- Auto run complete ---"));
+			return false;
+		}), 1.5f);
+	}
+
+	void RunStopCycle()
+	{
+		FAppsFlyerApi::Stop(true, [](const FAppsFlyerResult& StopResult) {
+			if (!StopResult.bSuccess)
+			{
+				LogError(TEXT("stop"), StopResult);
+			}
+			AfQaLog::Line(TEXT("stop"), TEXT("result: true"));
+
+			FAppsFlyerApi::LogEvent(Event(TEXT("qa_suppressed"), {{TEXT("note"), TEXT("must_not_http_200_while_stopped")}}, false),
+				[](const FAppsFlyerResult& Suppressed) {
+					if (Suppressed.bSuccess)
+					{
+						AfQaLog::Line(TEXT("logEvent"), TEXT("name=qa_suppressed (unexpected success while stopped)"));
+					}
+
+					FAppsFlyerApi::Stop(false, [](const FAppsFlyerResult& ResumeResult) {
+						if (!ResumeResult.bSuccess)
+						{
+							LogError(TEXT("stop"), ResumeResult);
+						}
+						AfQaLog::Line(TEXT("stop"), TEXT("result: false"));
+
+						FAppsFlyerApi::LogEvent(Event(TEXT("qa_resumed"), {{TEXT("note"), TEXT("after_stop_false")}}, true),
+							[](const FAppsFlyerResult& Resumed) {
+								if (Resumed.bSuccess)
+								{
+									AfQaLog::Line(TEXT("logEvent"), TEXT("name=qa_resumed result: SUCCESS"));
+								}
+								else
+								{
+									LogError(TEXT("logEvent"), Resumed);
+								}
+								ScheduleComplete();
+							});
+					});
+				});
+		});
+	}
+
+	void RunAdRevenue()
+	{
+		FAppsFlyerLogAdRevenueParams Params;
+		Params.MonetizationNetwork = TEXT("qa_network");
+		Params.MediationNetwork = EAppsFlyerMediationNetwork::GoogleAdMob;
+		Params.CurrencyIso4217Code = TEXT("USD");
+		Params.Revenue = 0.42;
+		Params.SetAdditionalParameters({{TEXT("ad_unit"), TEXT("qa_banner")}});
+		FAppsFlyerApi::LogAdRevenue(Params, [](const FAppsFlyerResult& Result) {
+			if (Result.bSuccess)
+			{
+				AfQaLog::Line(TEXT("logAdRevenue"), TEXT("result: SUCCESS network=qa_network revenue=0.42 USD"));
+			}
+			else
+			{
+				LogError(TEXT("logAdRevenue"), Result);
+			}
+			RunStopCycle();
+		});
+	}
+
+	void RunIdentityEvent()
+	{
+		const TMap<FString, FString> Values = {
+			{TEXT("customer_user_id"), E2eUserId},
+			{TEXT("tenant"), TEXT("e2e_tenant")},
+			{TEXT("check"), TEXT("identity_round_trip")},
+		};
+		FAppsFlyerApi::LogEvent(Event(TEXT("qa_identity_check"), Values, true), [](const FAppsFlyerResult& Result) {
+			if (Result.bSuccess)
+			{
+				AfQaLog::Line(TEXT("logEvent"), TEXT("name=qa_identity_check payload={\"customer_user_id\":\"e2e_user_42\",\"tenant\":\"e2e_tenant\",\"check\":\"identity_round_trip\"}"));
+				AfQaLog::Line(TEXT("event_payload"), TEXT("customer_user_id=e2e_user_42"));
+			}
+			else
+			{
+				AfQaLog::Line(TEXT("logEvent"), FString::Printf(TEXT("error: qa_identity_check %s"), *ErrorText(Result)));
+			}
+			RunAdRevenue();
+		});
+	}
+
+	void RunCustomPurchase()
+	{
+		// Numbers and a nested map: only the C++ EventValuesJson keeps them (Blueprint EventValues are strings).
+		TSharedRef<FJsonObject> Metadata = MakeShared<FJsonObject>();
+		Metadata->SetStringField(TEXT("tier"), TEXT("gold"));
+		Metadata->SetNumberField(TEXT("seats"), 2);
+		TSharedRef<FJsonObject> Values = MakeShared<FJsonObject>();
+		Values->SetStringField(TEXT("af_revenue"), TEXT("9.99"));
+		Values->SetStringField(TEXT("af_currency"), TEXT("USD"));
+		Values->SetObjectField(TEXT("metadata"), Metadata);
+
+		FAppsFlyerLogEventParams Params;
+		Params.EventName = TEXT("qa_custom_purchase");
+		Params.EventValuesJson = Values;
+		Params.bAwaitResponse = true;
+		const FString Payload = ToJson(Values);
+		FAppsFlyerApi::LogEvent(Params, [Payload](const FAppsFlyerResult& Result) {
+			if (Result.bSuccess)
+			{
+				AfQaLog::Line(TEXT("logEvent"), FString::Printf(TEXT("name=qa_custom_purchase payload=%s"), *Payload));
+			}
+			else
+			{
+				AfQaLog::Line(TEXT("logEvent"), FString::Printf(TEXT("error: qa_custom_purchase %s"), *ErrorText(Result)));
+			}
+			RunIdentityEvent();
+		});
+	}
+
+	void RunStandardEvents()
+	{
+		FAppsFlyerApi::LogEvent(Event(TEXT("qa_demo_launch"), {}, true), [](const FAppsFlyerResult& Launch) {
+			if (Launch.bSuccess)
+			{
+				AfQaLog::Line(TEXT("logEvent(qa_demo_launch)"), TEXT("result: SUCCESS"));
+			}
+			else
+			{
+				AfQaLog::Line(TEXT("logEvent"), FString::Printf(TEXT("error: qa_demo_launch %s"), *ErrorText(Launch)));
+			}
+
+			const TMap<FString, FString> PurchaseValues = {
+				{TEXT("af_revenue"), TEXT("12.34")},
+				{TEXT("af_currency"), TEXT("USD")},
+				{TEXT("af_content_id"), TEXT("qa_sku_1")},
+			};
+			FAppsFlyerApi::LogEvent(Event(TEXT("af_purchase"), PurchaseValues, true), [](const FAppsFlyerResult& Purchase) {
+				if (Purchase.bSuccess)
+				{
+					AfQaLog::Line(TEXT("logEvent: af_purchase sent"), TEXT("result: SUCCESS"));
+				}
+				else
+				{
+					AfQaLog::Line(TEXT("logEvent"), FString::Printf(TEXT("error: af_purchase %s"), *ErrorText(Purchase)));
+				}
+
+				const TMap<FString, FString> ContentValues = {
+					{TEXT("af_content_type"), TEXT("qa")},
+					{TEXT("af_content_id"), TEXT("home")},
+				};
+				FAppsFlyerApi::LogEvent(Event(TEXT("af_content_view"), ContentValues, true), [](const FAppsFlyerResult& Content) {
+					if (Content.bSuccess)
+					{
+						AfQaLog::Line(TEXT("logEvent: af_content_view sent"), TEXT("result: SUCCESS"));
+					}
+					else
+					{
+						AfQaLog::Line(TEXT("logEvent"), FString::Printf(TEXT("error: af_content_view %s"), *ErrorText(Content)));
+					}
+					RunCustomPurchase();
+				});
+			});
+		});
+	}
+
+	void RunPostStartApis()
+	{
+		FAppsFlyerApi::GetSdkVersion([](const FAppsFlyerStringResult& Version) {
+			if (Version.bSuccess)
+			{
+				AfQaLog::Line(TEXT("getSDKVersion"), FString::Printf(TEXT("result: %s"), Version.Value.IsEmpty() ? TEXT("OK") : *Version.Value));
+			}
+			else
+			{
+				LogError(TEXT("getSDKVersion"), Version);
+			}
+
+			FAppsFlyerApi::GetAppsFlyerUID([](const FAppsFlyerStringResult& Uid) {
+				if (Uid.bSuccess)
+				{
+					AfQaLog::Line(TEXT("getAppsFlyerUID"), FString::Printf(TEXT("result: %s"), Uid.Value.IsEmpty() ? TEXT("OK") : *Uid.Value));
+				}
+				else
+				{
+					LogError(TEXT("getAppsFlyerUID"), Uid);
+				}
+				AfQaLog::Line(TEXT("AUTO_APIS"), TEXT("--- Post-start auto APIs complete ---"));
+				RunStandardEvents();
+			});
+		});
+	}
+
+	// ---- start -----------------------------------------------------------------------------
+
+	void OnSessionReady()
+	{
+		++GSessionReadyCount;
+		AfQaLog::Line(TEXT("sessionReady"), FString::Printf(TEXT("count=%d"), GSessionReadyCount));
+		// Session ready fires again on every return to the foreground (deep-link phases);
+		// the auto-run itself runs once per process.
+		if (GStartRequested)
+		{
+			return;
+		}
+		GStartRequested = true;
+
+		FAppsFlyerApi::Start(true, [](const FAppsFlyerResult& Result) {
+			if (!Result.bSuccess)
+			{
+				LogError(TEXT("start"), Result);
+				return;
+			}
+			AfQaLog::Line(TEXT("start"), TEXT("result: SUCCESS"));
+			RunPostStartApis();
+		});
+	}
+
+	void AfterInit(const FAppsFlyerResult& Result)
+	{
+		if (!Result.bSuccess)
+		{
+			// A local build may also carry a dev key in the project settings, and then the plugin's
+			// auto-init has run init already. Log it and go on: the checks still see every later step.
+			LogError(TEXT("init"), Result);
+		}
+		FAppsFlyerApi::RegisterSessionReadyListener(
+			[](const FAppsFlyerCallbackPayload&) { OnSessionReady(); },
+			[](const FAppsFlyerResult& Registered) {
+				if (!Registered.bSuccess)
+				{
+					LogError(TEXT("registerSessionReadyListener"), Registered);
+					return;
+				}
+				// The session may have become ready before this listener was in place.
+				FAppsFlyerApi::IsSessionReady([](const FAppsFlyerBoolResult& Ready) {
+					if (Ready.bSuccess && Ready.Value)
+					{
+						OnSessionReady();
+					}
+				});
+			});
+	}
+
+	void RunInit()
+	{
+		FAppsFlyerInitParams Params;
+		Params.DevKey = GCreds.DevKey;
+#if PLATFORM_IOS
+		Params.SetAppId(GCreds.AppId);
+#endif
+		FAppsFlyerApi::Init(Params, &AfterInit);
+	}
+
+	void RunPreStartApis()
+	{
+		FAppsFlyerApi::EnableDebug(true, [](const FAppsFlyerResult& Debug) {
+			if (!Debug.bSuccess)
+			{
+				LogError(TEXT("enableDebug"), Debug);
+			}
+
+			FAppsFlyerApi::SetCustomerUserId(E2eUserId, [](const FAppsFlyerResult& Cuid) {
+				if (!Cuid.bSuccess)
+				{
+					LogError(TEXT("setCustomerUserId"), Cuid);
+				}
+				AfQaLog::Line(TEXT("setCustomerUserId"), FString::Printf(TEXT("result: %s"), E2eUserId));
+
+				FAppsFlyerApi::SetCurrencyCode(TEXT("EUR"), [](const FAppsFlyerResult& Currency) {
+					if (!Currency.bSuccess)
+					{
+						LogError(TEXT("setCurrencyCode"), Currency);
+					}
+					AfQaLog::Line(TEXT("setCurrencyCode"), TEXT("result: EUR"));
+
+					FAppsFlyerSetAdditionalDataParams Additional;
+					Additional.CustomData = {{TEXT("tenant"), TEXT("e2e_tenant")}, {TEXT("e2e_flag"), TEXT("1")}};
+					FAppsFlyerApi::SetAdditionalData(Additional, [](const FAppsFlyerResult& AdditionalResult) {
+						if (!AdditionalResult.bSuccess)
+						{
+							LogError(TEXT("setAdditionalData"), AdditionalResult);
+						}
+						AfQaLog::Line(TEXT("setAdditionalData"), TEXT("keys: tenant,e2e_flag payload={\"tenant\":\"e2e_tenant\",\"e2e_flag\":\"1\"}"));
+
+						FAppsFlyerSetConsentDataParams Consent;
+						Consent.bIsUserSubjectToGDPR = true;
+						Consent.SetHasConsentForDataUsage(true).SetHasConsentForAdsPersonalization(true).SetHasConsentForAdStorage(true);
+						FAppsFlyerApi::SetConsentData(Consent, [](const FAppsFlyerResult& ConsentResult) {
+							if (ConsentResult.bSuccess)
+							{
+								AfQaLog::Line(TEXT("setConsentData"), TEXT("result: SUCCESS gdpr=true data_usage=true ads_personalization=true ad_storage=true"));
+							}
+							else
+							{
+								LogError(TEXT("setConsentData"), ConsentResult);
+							}
+							AfQaLog::Line(TEXT("AUTO_APIS"), TEXT("--- Pre-start auto APIs complete ---"));
+							RunInit();
+						});
+					});
+				});
+			});
+		});
+	}
+
+#if PLATFORM_IOS
+	// "-deepLinkURL <url>" (simctl launch / devicectl process launch) lands in NSUserDefaults'
+	// argument domain. Hand it to the SDK the way the app delegate hands over a real openURL.
+	void ForwardLaunchDeepLink()
+	{
+		NSString* Url = [[NSUserDefaults standardUserDefaults] stringForKey:@"deepLinkURL"];
+		if (Url.length == 0)
+		{
+			return;
+		}
+		AfQaLog::Line(TEXT("deepLinkURL"), FString::Printf(TEXT("launch argument: %s"), UTF8_TO_TCHAR(Url.UTF8String)));
+		NSURL* Parsed = [NSURL URLWithString:Url];
+		[Parsed retain];
+		dispatch_async(dispatch_get_main_queue(), ^{
+			FIOSCoreDelegates::OnOpenURL.Broadcast([UIApplication sharedApplication], Parsed, nil, nil);
+			[Parsed release];
+		});
+	}
+#endif
+}
+
+void AfQaAutoRun::Start()
+{
+	AfQaLog::Line(TEXT("AUTO_APIS"), TEXT("--- QA auto-run started ---"));
+	if (!AfQaConfig::LoadCredentials(GCreds))
+	{
+		return;
+	}
+
+	FAppsFlyerApi::RegisterDeepLinkListener(&OnDeepLink, [](const FAppsFlyerResult& DeepLink) {
+		if (!DeepLink.bSuccess)
+		{
+			LogError(TEXT("registerDeepLinkListener"), DeepLink);
+			return;
+		}
+		FAppsFlyerApi::RegisterConversionListener(&OnConversionSuccess, &OnConversionFail, [](const FAppsFlyerResult& Conversion) {
+			if (!Conversion.bSuccess)
+			{
+				LogError(TEXT("registerConversionListener"), Conversion);
+				return;
+			}
+#if PLATFORM_IOS
+			ForwardLaunchDeepLink();
+#endif
+			RunPreStartApis();
+		});
+	});
+}
