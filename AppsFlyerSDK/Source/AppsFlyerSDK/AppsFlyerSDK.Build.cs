@@ -22,12 +22,14 @@ public class AppsFlyerSDK : ModuleRules
 
 		if (Target.Platform == UnrealTargetPlatform.IOS)
 		{
-			// SDK 7: AppsFlyerRPC (Swift, static) and AppsFlyerLib-Static, as vendor xcframework zips.
-			// scripts/fetch-ios-frameworks.sh downloads them; UBT unpacks each zip and links the
-			// slice for the target. The iOS toolchain already adds the Swift runtime search path;
-			// /usr/lib/swift resolves inside the SDK and holds the OS Swift libraries.
-			PublicAdditionalFrameworks.Add(new Framework("AppsFlyerRPC", "../ThirdParty/iOS/AppsFlyerRPC.xcframework.zip"));
-			PublicAdditionalFrameworks.Add(new Framework("AppsFlyerLib", "../ThirdParty/iOS/AppsFlyerLib.xcframework.zip"));
+			// SDK 7: AppsFlyerRPC (Swift) and AppsFlyerLib, dynamic vendor xcframework zips from
+			// scripts/fetch-ios-frameworks.sh. UBT unpacks each zip, links the slice for the target
+			// and, with bCopyFramework, embeds the framework in <App>.app/Frameworks, where Xcode
+			// signs it. Embedding keeps each framework's PrivacyInfo.xcprivacy and vendor signature in
+			// the app. AppsFlyerRPC loads AppsFlyerLib through @rpath; /usr/lib/swift resolves inside
+			// the SDK and holds the OS Swift libraries.
+			PublicAdditionalFrameworks.Add(new Framework("AppsFlyerRPC", "../ThirdParty/iOS/AppsFlyerRPC.xcframework.zip", null, bCopyFramework: true));
+			PublicAdditionalFrameworks.Add(new Framework("AppsFlyerLib", "../ThirdParty/iOS/AppsFlyerLib.xcframework.zip", null, bCopyFramework: true));
 			PublicSystemLibraryPaths.Add("/usr/lib/swift");
 			// FIOSCoreDelegates::OnOpenURL for deep links.
 			PrivateDependencyModuleNames.Add("ApplicationCore");
