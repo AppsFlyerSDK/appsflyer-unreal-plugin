@@ -22,6 +22,8 @@ import java.util.concurrent.TimeoutException
 import java.util.concurrent.atomic.AtomicInteger
 
 private const val TAG = "AppsFlyer_RPC_Bridge"
+// One tag for every step of link resolution: `adb logcat -s AF_DeepLink`.
+private const val DEEP_LINK_TAG = "AF_DeepLink"
 private const val RPC_METHOD_INIT = "init"
 private const val RPC_PARAM_AWAIT_RESPONSE = "awaitResponse"
 private const val RPC_TIMEOUT_MS = 30_000L
@@ -85,18 +87,24 @@ object AppsFlyerEngineRpcBridge {
         if (intent?.action != Intent.ACTION_VIEW) {
             return
         }
-        val url = intent.dataString ?: return
+        val url = intent.dataString
+        if (url == null) {
+            Log.i(DEEP_LINK_TAG, "VIEW intent without data, nothing to resolve")
+            return
+        }
+        Log.i(DEEP_LINK_TAG, "Intent received: $url")
         val params = JSONObject().put("url", url)
         try {
             rpcExecutor.execute {
                 try {
-                    dispatcher("performDeepLinking", params)
+                    val response = dispatcher("performDeepLinking", params)
+                    Log.i(DEEP_LINK_TAG, "performDeepLinking sent to SDK: $response")
                 } catch (t: Throwable) {
-                    Log.w(TAG, "performDeepLinking from intent failed", t)
+                    Log.w(DEEP_LINK_TAG, "performDeepLinking from intent failed", t)
                 }
             }
         } catch (e: RejectedExecutionException) {
-            Log.w(TAG, "Dropped deep link: RPC executor shut down")
+            Log.w(DEEP_LINK_TAG, "Dropped deep link: RPC executor shut down")
         }
     }
 
