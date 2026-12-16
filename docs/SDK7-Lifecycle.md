@@ -34,8 +34,8 @@ On the game thread, as early as possible (for example in your game instance's `I
 
 - **Calls**: from any thread. A call returns at once and runs in the background, never on the game thread, so a slow native call cannot cause a hitch.
 - **Completions and listener callbacks**: always on the game thread, so they can touch actors and UObjects. `Then()` on a task that has already finished runs on a later tick, never inside `Then()`.
-- **Order**: calls start in the order they were made, and a call starts only after the earlier calls have finished. A setter made before `start` therefore reaches the SDK before it. The one exception is below.
-- **Calls that wait for the server**: `validateAndLogInAppPurchase`, `generateInviteLink`, and `start` and `logEvent` with `awaitResponse` set to true. They complete only when the server answers, but they do not hold up the calls made after them. A quick call made right after one of them can therefore reach the SDK first. If the order matters, make the later call from the slow call's completion.
+- **Order**: calls start in the order they were made, and a call starts only after the earlier calls have finished. A setter made before `start` therefore reaches the SDK before it.
+- **Calls that wait for the server**: `validateAndLogInAppPurchase`, `generateInviteLink`, and `start` and `logEvent` with `awaitResponse` set to true. They complete only when the server answers, and the calls made after them wait until then.
 
 ---
 
@@ -66,7 +66,7 @@ When the engine exits, a running call finishes. Calls still waiting, and calls m
 ## 6. Limitations
 
 - Android SDK 7.0.4 and 7.1.0 send an event logged while the SDK is stopped (`stop(true)`) once it is resumed (DELIVERY-139540, needs an Android SDK fix).
-- A quick call made right after a call that waits for the server can reach the SDK before it ([Threads and order](#2-threads-and-order)).
+- A call made right after a call that waits for the server completes only after the server answers ([Threads and order](#2-threads-and-order)).
 - Developed and tested on Unreal Engine 5.7. Other 5.x versions are not verified yet.
 
 ### Editor and desktop

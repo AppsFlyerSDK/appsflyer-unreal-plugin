@@ -11,8 +11,7 @@
 namespace AppsFlyerRpc {
 
 // One background thread that runs jobs in submit order.
-// A slow call delays every call queued behind it on the same worker; RpcClient keeps
-// network-bound calls on a second worker for that reason.
+// Known cost: a slow call delays every call queued behind it.
 class RpcSerialWorker final : public IRpcWorker {
 public:
     RpcSerialWorker();

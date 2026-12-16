@@ -7,7 +7,7 @@ Release type: **Major**
 
 - **AppsFlyer SDK 7**: Android SDK 7.1.0 (BOM) and iOS `AppsFlyerLib` 7.1.0, called through the AppsFlyer RPC bridge 7.1.0.
 - **Full API**: all 80 SDK 7 methods as C++ (`FAppsFlyerApi`) and Blueprint nodes (`UAppsFlyerSDKLibrary`, category **AppsFlyer | SDK 7**), generated from the AppsFlyer RPC schema 1.3.1.
-- **Asynchronous calls**: every call runs off the game thread and completes once, on the game thread. Calls that wait for the server do not hold up other calls.
+- **Asynchronous calls**: every call runs off the game thread, in the order it was made, and completes once, on the game thread.
 - **Async Blueprint nodes**: `init`, `start`, `getAppsFlyerUID` and `validateAndLogInAppPurchase` also come as async nodes with On Success and On Failure pins.
 - **Unified Deep Linking**: `UAppsFlyerSDKCallbacks::OnDeepLinking` with `FAppsFlyerDeepLinkResult`, on cold and warm starts, on Android and iOS. Events that arrive before the first level are held for the first component.
 - **Settings start**: with a dev key in the project settings, the SDK starts with no code. With auto start on, `start` runs on each session-ready event. New settings: iOS-only dev key, Disable AppSetId collection.

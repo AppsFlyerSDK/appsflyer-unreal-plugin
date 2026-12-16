@@ -102,7 +102,7 @@ These calls complete only when the AppsFlyer server answers, which can take a se
 - `start` and `logEvent` with `awaitResponse` set to true;
 - `generateInviteLink`.
 
-They do not hold up other calls: a quick call made after one of them (for example `getAppsFlyerUID`) completes without waiting for it. They still start only after every earlier call has finished, so `init` always runs before `start`. If a later call must reach the SDK after a slow one, make it from the slow call's completion. See [SDK 7 lifecycle](SDK7-Lifecycle.md#2-threads-and-order).
+Calls run one at a time, in the order they were made, so a call made after one of these waits until the server answers. For example, `getAppsFlyerUID` made right after `logEvent` with `awaitResponse` completes only after the `logEvent`. The game thread is never blocked. See [SDK 7 lifecycle](SDK7-Lifecycle.md#2-threads-and-order).
 
 ## Results and errors
 

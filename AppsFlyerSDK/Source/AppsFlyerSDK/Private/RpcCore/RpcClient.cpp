@@ -66,9 +66,6 @@ std::shared_ptr<RpcClient> RpcClient::create(ClientConfig config) {
     if (!config.worker) {
         config.worker = std::make_shared<RpcSerialWorker>();
     }
-    if (!config.slowWorker) {
-        config.slowWorker = std::make_shared<RpcSerialWorker>();
-    }
     std::shared_ptr<RpcClient> client(new RpcClient(std::move(config)));
     std::weak_ptr<RpcClient> weak = client;
     if (client->config_.transport) {
@@ -94,22 +91,13 @@ void RpcClient::shutdown() {
     if (config_.transport) {
         config_.transport->setEventSink({});
     }
-    {
-        // Wake calls waiting for their turn; they return without running.
-        std::lock_guard<std::mutex> lock(turnMutex_);
-        turnsStopped_ = true;
-    }
-    turnChanged_.notify_all();
-    std::size_t dropped = 0;
-    for (const std::shared_ptr<IRpcWorker>& worker : {config_.worker, config_.slowWorker}) {
-        if (worker) {
-            dropped += worker->shutdown();
+    if (config_.worker) {
+        const std::size_t dropped = config_.worker->shutdown();
+        if (dropped > 0) {
+            log(LogLevel::Warning, "RPC worker shut down with " + std::to_string(dropped) + " queued call(s) dropped");
         }
     }
-    if (dropped > 0) {
-        log(LogLevel::Warning, "RPC workers shut down with " + std::to_string(dropped) + " queued call(s) dropped");
-    }
-    // Both workers are joined, so nothing in pending_ can start any more.
+    // The worker is joined, so nothing in pending_ can start any more.
     failPendingCalls();
 }
 
@@ -124,64 +112,6 @@ bool RpcClient::takePending(std::uint64_t id, PendingCall* out) {
     }
     pending_.erase(it);
     return true;
-}
-
-bool RpcClient::waitForTurn(std::uint64_t id, bool slow) {
-    std::unique_lock<std::mutex> lock(turnMutex_);
-    // Quick calls run one at a time on their lane, so at most one can be running here.
-    turnChanged_.wait(lock, [this, id, slow]() {
-        return turnsStopped_ || (nextToStart_ == id && !(slow && quickCallRunning_));
-    });
-    if (turnsStopped_) {
-        return false;
-    }
-    if (!slow) {
-        quickCallRunning_ = true;
-    }
-    advanceTurnLocked();
-    lock.unlock();
-    turnChanged_.notify_all();
-    return true;
-}
-
-void RpcClient::endQuickCall() {
-    {
-        std::lock_guard<std::mutex> lock(turnMutex_);
-        quickCallRunning_ = false;
-    }
-    turnChanged_.notify_all();
-}
-
-void RpcClient::abandonTurn(std::uint64_t id) {
-    {
-        std::lock_guard<std::mutex> lock(turnMutex_);
-        if (nextToStart_ == id) {
-            advanceTurnLocked();
-        } else {
-            abandonedTurns_.insert(id);
-        }
-    }
-    turnChanged_.notify_all();
-}
-
-void RpcClient::advanceTurnLocked() {
-    ++nextToStart_;
-    while (abandonedTurns_.erase(nextToStart_) > 0) {
-        ++nextToStart_;
-    }
-}
-
-bool RpcClient::isSlowCall(const MethodSpec& method, const JsonValue& publicParams) {
-    const std::string name = method.name;
-    if (name == "validateAndLogInAppPurchase") {
-        return true;
-    }
-    const bool awaitDefault = name == "generateInviteLink";
-    if (!awaitDefault && name != "start" && name != "logEvent") {
-        return false;
-    }
-    const JsonValue* await = publicParams.find("awaitResponse");
-    return await != nullptr && await->isBool() ? await->asBool() : awaitDefault;
 }
 
 void RpcClient::failPendingCalls() {
@@ -242,41 +172,29 @@ void RpcClient::submit(const MethodSpec& method, JsonValue publicParams, const s
                              std::move(beforeFinish));
         return;
     }
-    std::weak_ptr<RpcClient> weak = shared_from_this();
-    const MethodSpec* spec = &method;  // points into the static method table
-    const bool slow = isSlowCall(method, publicParams);
-    const std::shared_ptr<IRpcWorker>& lane = slow ? config_.slowWorker : config_.worker;
-
-    std::lock_guard<std::mutex> submitLock(submitMutex_);
     std::uint64_t id = 0;
     {
         std::lock_guard<std::mutex> lock(pendingMutex_);
         id = nextPendingId_++;
         pending_[id] = PendingCall{task, beforeFinish};
     }
-    const bool accepted = lane->post([weak, id, spec, publicParams, slow]() {
+    std::weak_ptr<RpcClient> weak = shared_from_this();
+    const MethodSpec* spec = &method;  // points into the static method table
+    const bool accepted = config_.worker->post([weak, id, spec, publicParams]() {
         std::shared_ptr<RpcClient> strong = weak.lock();
         if (!strong) {
             return;
         }
-        if (!strong->waitForTurn(id, slow)) {
-            return;  // shut down while waiting; shutdown fails the call
-        }
         PendingCall call;
-        if (strong->takePending(id, &call)) {  // false: already failed by shutdown
-            RpcResult result = strong->runOnWorker(*spec, publicParams);
-            strong->completeOnGameThread(call.task, std::move(result), std::move(call.beforeFinish));
+        if (!strong->takePending(id, &call)) {
+            return;  // already failed by shutdown
         }
-        if (!slow) {
-            strong->endQuickCall();
-        }
+        RpcResult result = strong->runOnWorker(*spec, publicParams);
+        strong->completeOnGameThread(call.task, std::move(result), std::move(call.beforeFinish));
     });
-    if (!accepted) {
-        abandonTurn(id);
-        if (takePending(id)) {
-            completeOnGameThread(task, RpcResult::failure(ErrorCode::kShutdown, "AppsFlyer RPC worker is shut down"),
-                                 std::move(beforeFinish));
-        }
+    if (!accepted && takePending(id)) {
+        completeOnGameThread(task, RpcResult::failure(ErrorCode::kShutdown, "AppsFlyer RPC worker is shut down"),
+                             std::move(beforeFinish));
     }
 }
 

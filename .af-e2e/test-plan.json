@@ -151,15 +151,6 @@
           "fail_action": "fail"
         },
         {
-          "id": "lane_not_blocked",
-          "description": "P2-10: a quick call sent behind a slow one did not wait for it (slow calls have their own lane)",
-          "type": "absent",
-          "patterns": [
-            "blocked=yes"
-          ],
-          "fail_action": "fail"
-        },
-        {
           "id": "auto_run_complete",
           "description": "Auto-run reached its last step",
           "type": "log_contains",
