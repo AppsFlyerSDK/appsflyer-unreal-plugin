@@ -13,7 +13,13 @@ The Demo project (`UE_5.1_Demo/Demo`) has a QA mode that calls the SDK 7 API in 
 5. Events: `qa_demo_launch`, `af_purchase`, `af_content_view`, `qa_custom_purchase` and `qa_identity_check`. `qa_custom_purchase` carries a number and a nested map through `EventValuesJson`.
 6. `logAdRevenue`.
 7. `stop(true)`, `qa_suppressed`, `stop(false)` and `qa_resumed`.
-8. The run ends with `[AF_QA][AUTO_APIS] --- Auto run complete ---`.
+8. Worker lane probe (P2-10), in `[AF_QA][lanes]` lines:
+   - `getAppsFlyerUID` timed 5 times;
+   - `logEvent` with `awaitResponse=true` and `validateAndLogInAppPurchase`, each on its own and with `getAppsFlyerUID` sent right behind it (`blocked=yes` when the fast call waited for the slow one);
+   - the longest frame while the probe ran (`max_frame_ms`).
+
+   The purchase is made up, so the server answers 401. `no_fatal_errors` skips it through `ignore_http_urls`.
+9. The run ends with `[AF_QA][AUTO_APIS] --- Auto run complete ---`.
 
 QA mode does not show the ATT prompt.
 

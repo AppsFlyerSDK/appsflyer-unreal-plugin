@@ -760,11 +760,23 @@ validate_check() {
       patterns_json=$(echo "$check_json" | jq -r '.patterns // []')
       status="PASS"
       evidence="No forbidden patterns found"
+      # UE: "ignore_http_urls" skips HTTP error codes of requests whose URL contains one of the
+      # strings. The SDK logs "[<id>] POST:<url>" and later "[<id>] response code:<n>", so the id
+      # links a response to its URL. Used for the P2-10 probe's deliberately invalid purchase.
+      local ignore_ids="" ignore_url
+      while IFS= read -r ignore_url; do
+        [[ -n "$ignore_url" ]] || continue
+        ignore_ids+=$(grep -F "POST:" "$log_file" 2>/dev/null | grep -F "$ignore_url" \
+          | grep -oE '\[[0-9]+\] POST:' | grep -oE '[0-9]+' | tr '\n' '|' || true)
+      done < <(echo "$check_json" | jq -r '.ignore_http_urls // [] | .[]')
+      ignore_ids="${ignore_ids%|}"
       while IFS= read -r forbidden_pattern; do
         forbidden_pattern=$(echo "$forbidden_pattern" | jq -r '.')
         local found
         if [[ "$forbidden_pattern" == "response code:4" || "$forbidden_pattern" == "response code:5" ]]; then
-          found=$(grep -Ei 'appsflyer|\[AF_QA\]|appsflyersdk' "$log_file" 2>/dev/null | grep -F "$forbidden_pattern" | head -1 || true)
+          found=$(grep -Ei 'appsflyer|\[AF_QA\]|appsflyersdk' "$log_file" 2>/dev/null | grep -F "$forbidden_pattern" \
+            | { if [[ -n "$ignore_ids" ]]; then grep -vE "\[(${ignore_ids})\] response code" || true; else cat; fi; } \
+            | head -1 || true)
         else
           found=$(grep -F "$forbidden_pattern" "$log_file" 2>/dev/null | head -1 || true)
         fi

@@ -144,6 +144,13 @@
           "fail_action": "fail"
         },
         {
+          "id": "lane_probe_complete",
+          "description": "P2-10 worker lane probe ran (timings in [AF_QA][lanes] lines)",
+          "type": "log_contains",
+          "pattern": "[AF_QA][lanes] --- Lane probe complete ---",
+          "fail_action": "fail"
+        },
+        {
           "id": "auto_run_complete",
           "description": "Auto-run reached its last step",
           "type": "log_contains",
@@ -163,6 +170,7 @@
             "[AF_QA][init] error:",
             "[AF_QA][CONFIG]"
           ],
+          "ignore_http_urls": ["validate-and-log"],
           "fail_action": "fail"
         }
       ]

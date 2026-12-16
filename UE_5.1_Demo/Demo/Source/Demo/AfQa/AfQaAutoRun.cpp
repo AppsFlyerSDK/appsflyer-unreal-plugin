@@ -6,6 +6,7 @@
 #include "AfQaLog.h"
 #include "AppsFlyerRpcHelpers.h"
 #include "Containers/Ticker.h"
+#include "HAL/PlatformTime.h"
 #include "Dom/JsonObject.h"
 #include "Generated/AppsFlyerApi.h"
 #include "Policies/CondensedJsonPrintPolicy.h"
@@ -96,6 +97,182 @@ namespace
 		}), 1.5f);
 	}
 
+	// ---- P2-10: worker lane probe ----------------------------------------------------------
+	// Every RPC runs on one serial worker. These steps time the slow calls (logEvent with
+	// awaitResponse=true, validateAndLogInAppPurchase) and check whether a fast call queued right
+	// behind one waits for it. Times run from the game-thread call to the game-thread completion.
+	// The probe also records the longest frame while it runs (T2-QA-14).
+
+	constexpr int32 LaneUidSamples = 5;
+	constexpr float LaneTimeoutSec = 30.f;
+
+	struct FLaneProbe
+	{
+		TArray<double> UidMs;
+		double MaxFrameMs = 0.0;
+		FTSTicker::FDelegateHandle FrameTicker;
+	};
+	FLaneProbe GLane;
+
+	using FLaneDone = TFunction<void(bool bOk, const FString& Error)>;
+	using FLaneCall = TFunction<void(FLaneDone Done)>;
+
+	double NowMs()
+	{
+		return FPlatformTime::Seconds() * 1000.0;
+	}
+
+	void LaneLine(const FString& Message)
+	{
+		AfQaLog::Line(TEXT("lanes"), Message);
+	}
+
+	double UidMedianMs()
+	{
+		if (GLane.UidMs.Num() == 0)
+		{
+			return 0.0;
+		}
+		TArray<double> Sorted = GLane.UidMs;
+		Sorted.Sort();
+		return Sorted[Sorted.Num() / 2];
+	}
+
+	// Runs OnTimeout once after LaneTimeoutSec unless *bDone is set by then.
+	void LaneTimeout(TSharedRef<bool> bDone, TFunction<void()> OnTimeout)
+	{
+		FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([bDone, OnTimeout](float) {
+			if (!*bDone)
+			{
+				*bDone = true;
+				OnTimeout();
+			}
+			return false;
+		}), LaneTimeoutSec);
+	}
+
+	void LaneAwaitEvent(FLaneDone Done)
+	{
+		FAppsFlyerApi::LogEvent(Event(TEXT("qa_lane_await"), {{TEXT("note"), TEXT("p2_10")}}, true),
+			[Done](const FAppsFlyerResult& Result) { Done(Result.bSuccess, Result.bSuccess ? FString() : ErrorText(Result)); });
+	}
+
+	void LaneValidatePurchase(FLaneDone Done)
+	{
+		// Made-up purchase: the server rejects it, which still times the round trip.
+		FAppsFlyerValidateAndLogInAppPurchaseParams Params;
+		Params.Purchase.PurchaseType = EAppsFlyerPurchaseType::OneTimePurchase;
+		Params.Purchase.ProductId = TEXT("qa_lane_product");
+		Params.Purchase.PurchaseToken = TEXT("qa_lane_invalid_token");
+		Params.Purchase.TransactionId = TEXT("qa_lane_invalid_transaction");
+		FAppsFlyerApi::ValidateAndLogInAppPurchase(Params,
+			[Done](const FAppsFlyerResult& Result) { Done(Result.bSuccess, Result.bSuccess ? FString() : ErrorText(Result)); });
+	}
+
+	void LaneUidBaseline(int32 Remaining, TFunction<void()> Next)
+	{
+		if (Remaining == 0)
+		{
+			TArray<double> Sorted = GLane.UidMs;
+			Sorted.Sort();
+			LaneLine(FString::Printf(TEXT("uid_baseline samples=%d min_ms=%.1f median_ms=%.1f max_ms=%.1f"),
+				Sorted.Num(), Sorted[0], UidMedianMs(), Sorted.Last()));
+			Next();
+			return;
+		}
+		const double T0 = NowMs();
+		FAppsFlyerApi::GetAppsFlyerUID([Remaining, Next, T0](const FAppsFlyerStringResult&) {
+			GLane.UidMs.Add(NowMs() - T0);
+			LaneUidBaseline(Remaining - 1, Next);
+		});
+	}
+
+	// The slow call on its own.
+	void LaneAlone(const FString& Name, FLaneCall Call, TFunction<void()> Next)
+	{
+		const double T0 = NowMs();
+		TSharedRef<bool> bDone = MakeShared<bool>(false);
+		Call([Name, T0, Next, bDone](bool bOk, const FString& Error) {
+			if (*bDone)
+			{
+				return;
+			}
+			*bDone = true;
+			LaneLine(FString::Printf(TEXT("%s alone_ms=%.1f result=%s%s"), *Name, NowMs() - T0,
+				bOk ? TEXT("ok") : TEXT("error"), Error.IsEmpty() ? TEXT("") : *(TEXT(" error=") + Error)));
+			Next();
+		});
+		LaneTimeout(bDone, [Name, Next]() {
+			LaneLine(FString::Printf(TEXT("%s alone timeout_s=%.0f"), *Name, LaneTimeoutSec));
+			Next();
+		});
+	}
+
+	// The slow call with getAppsFlyerUID sent right behind it. If the worker is the bottleneck,
+	// the UID result arrives only after the slow call's.
+	void LaneBehind(const FString& Name, FLaneCall Call, TFunction<void()> Next)
+	{
+		struct FState
+		{
+			double SlowMs = -1.0;
+			double UidMs = -1.0;
+		};
+		const double T0 = NowMs();
+		TSharedRef<FState> State = MakeShared<FState>();
+		TSharedRef<bool> bDone = MakeShared<bool>(false);
+		auto Finish = [Name, State, bDone, Next]() {
+			if (*bDone || State->SlowMs < 0.0 || State->UidMs < 0.0)
+			{
+				return;
+			}
+			*bDone = true;
+			const double Median = UidMedianMs();
+			const bool bBlocked = State->UidMs >= State->SlowMs * 0.8 && State->UidMs > Median + 50.0;
+			LaneLine(FString::Printf(TEXT("%s behind slow_ms=%.1f uid_behind_ms=%.1f uid_baseline_median_ms=%.1f blocked=%s"),
+				*Name, State->SlowMs, State->UidMs, Median, bBlocked ? TEXT("yes") : TEXT("no")));
+			Next();
+		};
+		Call([State, T0, Finish](bool, const FString&) {
+			State->SlowMs = NowMs() - T0;
+			Finish();
+		});
+		FAppsFlyerApi::GetAppsFlyerUID([State, T0, Finish](const FAppsFlyerStringResult&) {
+			State->UidMs = NowMs() - T0;
+			Finish();
+		});
+		LaneTimeout(bDone, [Name, State, Next]() {
+			LaneLine(FString::Printf(TEXT("%s behind timeout_s=%.0f slow_ms=%.1f uid_behind_ms=%.1f"),
+				*Name, LaneTimeoutSec, State->SlowMs, State->UidMs));
+			Next();
+		});
+	}
+
+	void RunLaneProbe(TFunction<void()> Next)
+	{
+		LaneLine(TEXT("--- Lane probe start ---"));
+		GLane = FLaneProbe();
+		GLane.FrameTicker = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([](float DeltaTime) {
+			GLane.MaxFrameMs = FMath::Max(GLane.MaxFrameMs, DeltaTime * 1000.0);
+			return true;
+		}));
+
+		auto Finish = [Next]() {
+			FTSTicker::GetCoreTicker().RemoveTicker(GLane.FrameTicker);
+			LaneLine(FString::Printf(TEXT("max_frame_ms=%.1f"), GLane.MaxFrameMs));
+			LaneLine(TEXT("--- Lane probe complete ---"));
+			Next();
+		};
+		LaneUidBaseline(LaneUidSamples, [Finish]() {
+			LaneAlone(TEXT("logEvent_await"), &LaneAwaitEvent, [Finish]() {
+				LaneBehind(TEXT("logEvent_await"), &LaneAwaitEvent, [Finish]() {
+					LaneAlone(TEXT("validateAndLogInAppPurchase"), &LaneValidatePurchase, [Finish]() {
+						LaneBehind(TEXT("validateAndLogInAppPurchase"), &LaneValidatePurchase, Finish);
+					});
+				});
+			});
+		});
+	}
+
 	void RunStopCycle()
 	{
 		FAppsFlyerApi::Stop(true, [](const FAppsFlyerResult& StopResult) {
@@ -129,7 +306,7 @@ namespace
 								{
 									LogError(TEXT("logEvent"), Resumed);
 								}
-								ScheduleComplete();
+								RunLaneProbe([]() { ScheduleComplete(); });
 							});
 					});
 				});
