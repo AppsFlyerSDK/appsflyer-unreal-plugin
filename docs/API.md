@@ -240,7 +240,7 @@ FAppsFlyerApi::LogAdRevenue(AdRevenue);
 
 - **Unified Deep Linking**: bind `OnDeepLinking` on the `UAppsFlyerSDKCallbacks` component, or register your own listener with `registerDeepLinkListener`. When `Status` is `Found`, read `deep_link_value` and the other members from `DeepLink`.
 - **A link from game code** (for example a link the player tapped in a web view): `performDeepLinking` with `FAppsFlyerPerformDeepLinkingParams`.
-- **Deferred deep links**: `performDeferredDeepLinking`, or `disableAutomaticDeferredDeepLink` to stop the automatic lookup.
+- **Deferred deep links**: `disableAutomaticDeferredDeepLink` before `init` stops the automatic lookup, then `performDeferredDeepLinking` runs it. With Settings start, use the **Disable automatic deferred deep link** setting instead. See [Deep linking](deeplink.md#deferred-deep-links-when-you-choose).
 - **Configuration**: `setDeepLinkTimeout`, `setOneLinkCustomDomain`, `setResolveDeepLinkURLs`, `appendParametersToDeepLinkingURL`, `addPushNotificationDeepLinkPath`, `enableFacebookDeferredApplinks`, `setFacebookDeferredAppLink` (iOS).
 - **Invites**: `setAppInviteOneLink`, then `generateInviteLink`; `logInvite` records the invite.
 

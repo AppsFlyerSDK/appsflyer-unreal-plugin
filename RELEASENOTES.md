@@ -10,7 +10,7 @@ Release type: **Major**
 - **Asynchronous calls**: every call runs off the game thread, in the order it was made, and completes once, on the game thread.
 - **Async Blueprint nodes**: `init`, `start`, `getAppsFlyerUID` and `validateAndLogInAppPurchase` also come as async nodes with On Success and On Failure pins.
 - **Unified Deep Linking**: `UAppsFlyerSDKCallbacks::OnDeepLinking` with `FAppsFlyerDeepLinkResult`, on cold and warm starts, on Android and iOS. Events that arrive before the first level are held for the first component.
-- **Settings start**: with a dev key in the project settings, the SDK starts with no code. With auto start on, `start` runs on each session-ready event. New settings: iOS-only dev key, Disable AppSetId collection.
+- **Settings start**: with a dev key in the project settings, the SDK starts with no code. With auto start on, `start` runs on each session-ready event. New settings: iOS-only dev key, Disable AppSetId collection, Disable automatic deferred deep link.
 - **iOS**: dynamic `AppsFlyerLib` and `AppsFlyerRPC` xcframeworks embedded with their privacy manifests. Universal Links and URI schemes reach the SDK on cold and warm starts. Minimum iOS 15.0.
 - **Android**: the SDK comes from `https://art.af-sdk.io/android/maven/`, which the plugin adds to the Gradle build.
 

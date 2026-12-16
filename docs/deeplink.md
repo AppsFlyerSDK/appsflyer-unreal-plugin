@@ -47,7 +47,22 @@ FAppsFlyerApi::RegisterDeepLinkListener([](const FAppsFlyerCallbackPayload& Payl
 
 The callback runs on the game thread, on a cold start (the app was launched by the link) and on a warm start (the app was in the background).
 
-Related calls: `setDeepLinkTimeout`, `disableAutomaticDeferredDeepLink` with `performDeferredDeepLinking` (to run deferred deep linking when you choose), `setOneLinkCustomDomain`, `setResolveDeepLinkURLs`, `addPushNotificationDeepLinkPath`.
+Related calls: `setDeepLinkTimeout`, `disableAutomaticDeferredDeepLink` with `performDeferredDeepLinking` (see [below](#deferred-deep-links-when-you-choose)), `setOneLinkCustomDomain`, `setResolveDeepLinkURLs`, `addPushNotificationDeepLinkPath`.
+
+### Deferred deep links when you choose
+
+By default the SDK looks up the deferred deep link right after the first launch. To run the lookup later, for example after onboarding or consent:
+
+1. Turn off the automatic lookup before `init`, on every launch:
+   - **Settings start**: turn on **Disable automatic deferred deep link** in **Project Settings > Plugins > AppsFlyer SDK**. The plugin calls `disableAutomaticDeferredDeepLink` before `init`.
+   - **Code start** (no dev key in the settings): call `disableAutomaticDeferredDeepLink` before `init`. A call after `init` has no effect.
+2. When the game is ready, call `performDeferredDeepLinking` (Blueprint node **performDeferredDeepLinking**). The result arrives in `OnDeepLinking`.
+
+```cpp
+FAppsFlyerApi::PerformDeferredDeepLinking();
+```
+
+The SDK sends the request once per install. A second call is ignored.
 
 ## Android: App Links and URI schemes
 

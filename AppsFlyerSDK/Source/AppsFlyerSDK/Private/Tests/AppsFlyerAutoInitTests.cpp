@@ -86,6 +86,34 @@ bool FAppsFlyerAutoInitAndroidOrderTest::RunTest(const FString&)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAppsFlyerAutoInitManualDdlTest, "AppsFlyer.AutoInit.DisableAutomaticDeferredDeepLink", AfTestFlags)
+bool FAppsFlyerAutoInitManualDdlTest::RunTest(const FString&)
+{
+	for (const AppsFlyerRpc::Platform Platform : {AppsFlyerRpc::Platform::Ios, AppsFlyerRpc::Platform::Android})
+	{
+		const bool bIOS = Platform == AppsFlyerRpc::Platform::Ios;
+		const TArray<FString>& Expected = bIOS ? AfExpectedIOSChain : AfExpectedAndroidChain;
+		const FString Init = bIOS ? TEXT("initialize") : TEXT("init");
+		const std::shared_ptr<FAppsFlyerStubTransport> Stub = Restart(Platform);
+		if (!TestNotNull(TEXT("stub transport"), Stub.get()))
+		{
+			return false;
+		}
+		FAppsFlyerAutoInitConfig Config = AfFullConfig(false);
+		Config.bDisableAutomaticDeferredDeepLink = true;
+		AppsFlyerAutoInit::Run(Config, Platform);
+		PumpUntil([&] { return Stub->GetRequests().Num() >= Expected.Num() + 1; });
+		const TArray<FString> Methods = WireMethods(*Stub);
+		const int32 Disable = Methods.IndexOfByKey(FString(TEXT("disableAutomaticDeferredDeepLink")));
+		const int32 InitIndex = Methods.IndexOfByKey(Init);
+		TestTrue(TEXT("disableAutomaticDeferredDeepLink is sent"), Disable != INDEX_NONE);
+		TestTrue(TEXT("disableAutomaticDeferredDeepLink goes before init"), Disable != INDEX_NONE && Disable < InitIndex);
+		TestEqual(TEXT("one call more than the default chain"), Methods.Num(), Expected.Num() + 1);
+		RestoreDefault();
+	}
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAppsFlyerAutoInitNoAutoStartTest, "AppsFlyer.AutoInit.NoAutoStart", AfTestFlags)
 bool FAppsFlyerAutoInitNoAutoStartTest::RunTest(const FString&)
 {

@@ -37,6 +37,7 @@ FAppsFlyerAutoInitConfig FAppsFlyerAutoInitConfig::FromSettings(const UAppsFlyer
 	Config.bEnableTCFDataCollection = Settings.bEnableTCFDataCollection;
 	Config.bDisableSKAdNetwork = Settings.bDisableSKAdNetwork;
 	Config.bDisableAppSetId = Settings.bDisableAppSetId;
+	Config.bDisableAutomaticDeferredDeepLink = Settings.bDisableAutomaticDeferredDeepLink;
 	return Config;
 }
 
@@ -78,6 +79,11 @@ namespace AppsFlyerAutoInit
 		if (!bIOS && Config.bDisableAppSetId)
 		{
 			FAppsFlyerApi::DisableAppSetId(AfLogFailure(TEXT("disableAppSetId")));
+		}
+		// The SDK reads this flag at init, so it must go before init on every launch.
+		if (Config.bDisableAutomaticDeferredDeepLink)
+		{
+			FAppsFlyerApi::DisableAutomaticDeferredDeepLink(AfLogFailure(TEXT("disableAutomaticDeferredDeepLink")));
 		}
 
 		FAppsFlyerInitParams InitParams;

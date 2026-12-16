@@ -26,6 +26,7 @@ Open **Edit > Project Settings > Plugins > AppsFlyer SDK**.
 | Automatically start the AppsFlyer SDK | both | See [below](#automatic-start). |
 | Instruct the SDK to collect the TCF data from the device | both | Turn on with a CMP: the SDK reads the TCF consent string from the device. |
 | Disable AppSetId collection | Android | The SDK does not collect the App Set ID. |
+| Disable automatic deferred deep link | both | The SDK does not look up the deferred deep link after init. Call `performDeferredDeepLinking` when the game is ready. See [Deep linking](deeplink.md#deferred-deep-links-when-you-choose). |
 
 The settings are stored in `Config/DefaultEngine.ini` under `[/Script/AppsFlyerSDK.AppsFlyerSDKSettings]`. To keep the dev key out of source control, move `appsFlyerDevKey` into `Config/Android/AndroidEngine.ini` and `Config/IOS/IOSEngine.ini` and don't commit those files.
 
@@ -34,7 +35,7 @@ The settings are stored in `Config/DefaultEngine.ini` under `[/Script/AppsFlyerS
 When the game launches, the plugin:
 
 1. registers the conversion and deep-link listeners that feed the [`AppsFlyerSDKCallbacks` component](#receive-conversion-data-and-deep-links);
-2. applies the settings above (debug logs, currency, TCF, SKAdNetwork, App Set ID);
+2. applies the settings above (debug logs, currency, TCF, SKAdNetwork, App Set ID, automatic deferred deep link);
 3. initializes the SDK with the dev key, and the Apple app ID on iOS;
 4. waits for the SDK to be ready (session ready).
 

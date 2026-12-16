@@ -19,6 +19,7 @@ struct FAppsFlyerAutoInitConfig
 	bool bEnableTCFDataCollection = false;
 	bool bDisableSKAdNetwork = false;
 	bool bDisableAppSetId = false;
+	bool bDisableAutomaticDeferredDeepLink = false;
 
 	/** Takes the iOS dev key on iOS when it is set, the common key otherwise. */
 	static FAppsFlyerAutoInitConfig FromSettings(const UAppsFlyerSDKSettings& Settings, AppsFlyerRpc::Platform Platform);
@@ -29,7 +30,7 @@ namespace AppsFlyerAutoInit
 	/**
 	 * Sends, in this order: registerDeepLinkListener, registerConversionListener, enableDebug,
 	 * setCurrencyCode, enableTCFDataCollection, setDisableSKAdNetwork (iOS), disableAppSetId (Android),
-	 * init, registerSessionReadyListener. With bAutoStart, start runs on every session-ready event.
+	 * disableAutomaticDeferredDeepLink, init, registerSessionReadyListener. With bAutoStart, start runs on every session-ready event.
 	 * The core sends setPluginInfo before init on its own.
 	 * Listener events go to UAppsFlyerSDKCallbacks components.
 	 * Returns false and sends nothing when DevKey is empty: the game then owns the chain.

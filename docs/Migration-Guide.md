@@ -4,7 +4,7 @@ Plugin 7.1 moves to AppsFlyer SDK 7. The game no longer calls the native SDKs th
 
 ## What stays
 
-- **Project settings**: the same page and the same `DefaultEngine.ini` keys, so your values carry over. New: **AppsFlyer Dev Key IOS** and **Disable AppSetId collection**.
+- **Project settings**: the same page and the same `DefaultEngine.ini` keys, so your values carry over. New: **AppsFlyer Dev Key IOS**, **Disable AppSetId collection** and **Disable automatic deferred deep link**.
 - **Settings start**: with a dev key set, the SDK still starts with no code.
 - **`UAppsFlyerSDKCallbacks`**: `OnConversionDataReceived` and `OnConversionDataRequestFailure` are unchanged.
 

@@ -48,4 +48,8 @@ public:
     // Disable AppSetId collection on Android
     UPROPERTY(Config, EditAnywhere, config, Category = "AppsFlyer", meta = (DisplayName = "Disable AppSetId collection (Android only)"))
     bool bDisableAppSetId;
+
+    // The SDK does not look up the deferred deep link on its own: call performDeferredDeepLinking when ready
+    UPROPERTY(Config, EditAnywhere, config, Category = "AppsFlyer", meta = (DisplayName = "Disable automatic deferred deep link", ToolTip = "The SDK does not look up the deferred deep link after init. Call performDeferredDeepLinking when the game is ready."))
+    bool bDisableAutomaticDeferredDeepLink;
 };
