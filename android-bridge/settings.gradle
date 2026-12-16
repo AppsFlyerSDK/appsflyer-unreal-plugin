@@ -11,6 +11,8 @@ dependencyResolutionManagement {
     repositories {
         google()
         mavenCentral()
+        // AppsFlyer Android SDK 7.1.0 and later are published only here, not on Maven Central.
+        maven { url = uri('https://art.af-sdk.io/android/maven/') }
     }
 }
 

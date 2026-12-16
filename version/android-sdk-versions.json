@@ -1,6 +1,6 @@
 {
   "minimumAndroidApi": 21,
-  "appsflyerAndroidSdkBom": "7.0.4",
-  "appsflyerAndroidPluginBridge": "7.0.13",
+  "appsflyerAndroidSdkBom": "7.1.0",
+  "appsflyerAndroidPluginBridge": "7.1.0",
   "installReferrer": "2.2"
 }

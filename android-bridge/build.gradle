@@ -3,7 +3,7 @@
 //
 // Versions match what the AAR runs against:
 // - AGP 8.6.1 and Gradle 8.7, as bundled with UE 5.7.
-// - Kotlin 2.0.21, the kotlin-stdlib that af-android-plugin-bridge 7.0.13 already brings.
+// - Kotlin 2.0.21, the kotlin-stdlib that af-android-plugin-bridge 7.1.0 already brings.
 // The SDK dependencies are compileOnly: the AAR is shipped as a file, so the game build
 // (Unreal UPL) declares them. Keep them in sync with version/android-sdk-versions.json.
 
@@ -37,13 +37,13 @@ android {
 }
 
 dependencies {
-    compileOnly platform('com.appsflyer:af-android-sdk-bom:7.0.4')
+    compileOnly platform('com.appsflyer:af-android-sdk-bom:7.1.0')
     compileOnly 'com.appsflyer:af-android-sdk'
-    compileOnly 'com.appsflyer:af-android-plugin-bridge:7.0.13'
+    compileOnly 'com.appsflyer:af-android-plugin-bridge:7.1.0'
 
     testImplementation 'junit:junit:4.13.2'
     testImplementation 'org.json:json:20240303'
-    testImplementation platform('com.appsflyer:af-android-sdk-bom:7.0.4')
+    testImplementation platform('com.appsflyer:af-android-sdk-bom:7.1.0')
     testImplementation 'com.appsflyer:af-android-sdk'
-    testImplementation 'com.appsflyer:af-android-plugin-bridge:7.0.13'
+    testImplementation 'com.appsflyer:af-android-plugin-bridge:7.1.0'
 }

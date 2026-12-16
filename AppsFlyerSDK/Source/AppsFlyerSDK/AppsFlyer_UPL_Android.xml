@@ -14,11 +14,13 @@
         <insert>
             repositories {
                 mavenCentral()
+                // AppsFlyer Android SDK 7.1.0 and later are published only here, not on Maven Central.
+                maven { url 'https://art.af-sdk.io/android/maven/' }
             }
             dependencies {
-                implementation platform('com.appsflyer:af-android-sdk-bom:7.0.4')
+                implementation platform('com.appsflyer:af-android-sdk-bom:7.1.0')
                 implementation 'com.appsflyer:af-android-sdk'
-                implementation 'com.appsflyer:af-android-plugin-bridge:7.0.13'
+                implementation 'com.appsflyer:af-android-plugin-bridge:7.1.0'
                 implementation 'com.android.installreferrer:installreferrer:2.2'
         </insert>
         <insertValue value="implementation files('$S(AbsPluginDir)/../ThirdParty/Android/appsflyer-engine-rpc-bridge.aar')"/>
