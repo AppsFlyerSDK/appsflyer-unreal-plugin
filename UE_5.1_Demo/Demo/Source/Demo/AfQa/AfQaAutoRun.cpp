@@ -547,8 +547,7 @@ namespace
 	{
 		if (!Result.bSuccess)
 		{
-			// A local build may also carry a dev key in the project settings, and then the plugin's
-			// auto-init has run init already. Log it and go on: the checks still see every later step.
+			// Log it and go on: the checks still see every later step.
 			LogError(TEXT("init"), Result);
 		}
 		FAppsFlyerApi::RegisterSessionReadyListener(

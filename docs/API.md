@@ -18,7 +18,7 @@ Both call the native AppsFlyer SDK (Android SDK and iOS `AppsFlyerLib` 7.1.0) th
 
 | Related docs | |
 | --- | --- |
-| Settings, automatic start, the callbacks component | [Integration](BasicIntegration.md) |
+| Setting up and starting the SDK | [Integration](BasicIntegration.md) |
 | Startup order, threads, foreground, shutdown | [SDK 7 lifecycle](SDK7-Lifecycle.md) |
 | OneLink and Unified Deep Linking | [Deep linking](deeplink.md) |
 | Platform setup | [Android](Android.md), [iOS](iOS.md) |
@@ -139,7 +139,6 @@ All types are Blueprint types, so the same structs and enums appear in Blueprint
 | `FAppsFlyerGenerateInviteLinkParams` | Channel, campaign, referrer and custom parameters of a OneLink invite |
 | `FAppsFlyerCallbackPayload` | What a listener callback receives (see [Listeners](#listeners)) |
 | `FAppsFlyerDeepLinkResult` | A parsed deep link: `Status`, `Error`, `DeepLink` (top-level members as strings), `DeepLinkJson` |
-| `FAppsFlyerConversionData` | Conversion data as the `UAppsFlyerSDKCallbacks` component delivers it: `InstallData` |
 | `FAppsFlyerResult`, `FAppsFlyerStringResult`, `FAppsFlyerBoolResult` | Completion results (see [Results and errors](#results-and-errors)) |
 
 Every other method with more than one parameter has its own `FAppsFlyer<Method>Params` struct.
@@ -153,9 +152,7 @@ Enums:
 
 ## Start the SDK
 
-Most games only fill in **Project Settings > Plugins > AppsFlyer SDK**, and the plugin starts the SDK. See [Integration](BasicIntegration.md).
-
-To start it from code instead, leave the dev key empty in the settings and send the calls yourself, in this order:
+The plugin does not start the SDK: your game sends the calls, once per launch, in this order. [Integration](BasicIntegration.md) shows where to put them.
 
 ```cpp
 #include "AppsFlyerRpcHelpers.h"
@@ -164,23 +161,25 @@ To start it from code instead, leave the dev key empty in the settings and send 
 // 1. Listeners first, so no callback is missed.
 FAppsFlyerApi::RegisterConversionListener(
 	[](const FAppsFlyerCallbackPayload& Data) { /* Data.Data["af_status"] */ },
-	[](const FAppsFlyerCallbackPayload& Error) { /* Error.DataJson */ });
+	[](const FAppsFlyerCallbackPayload& Error) { /* Error.Data["error"] */ });
 FAppsFlyerApi::RegisterDeepLinkListener([](const FAppsFlyerCallbackPayload& Payload) {
 	const FAppsFlyerDeepLinkResult DeepLink = UAppsFlyerRpcHelpers::ParseDeepLinkResult(Payload);
 });
 
-// 2. Settings that must reach the first request.
+// 2. Settings that the SDK reads at init or sends with the first request.
 FAppsFlyerApi::SetCustomerUserId(TEXT("user-42"));
 
-// 3. init, then start.
+// 3. start on each session-ready, then init.
+FAppsFlyerApi::RegisterSessionReadyListener([](const FAppsFlyerCallbackPayload&) { FAppsFlyerApi::Start(); });
 FAppsFlyerInitParams Init;
 Init.DevKey = TEXT("<your dev key>");
 #if PLATFORM_IOS
 Init.SetAppId(TEXT("123456789"));  // Apple app ID, digits only
 #endif
 FAppsFlyerApi::Init(Init);
-FAppsFlyerApi::Start();
 ```
+
+`init` also sends the plugin name and version to the SDK (`setPluginInfo`), once per launch. You do not call it.
 
 On iOS, to show the App Tracking Transparency prompt before the first request, call `start` after the user answers. [iOS](iOS.md#app-tracking-transparency) shows how.
 
@@ -197,8 +196,6 @@ On iOS, to show the App Tracking Transparency prompt before the first request, c
 Callbacks run on the game thread. `FAppsFlyerCallbackPayload` holds the payload three ways: `DataJson` (all of it), `Data` (top-level members as strings, other values as JSON text) and, in C++, `Object` (`TSharedPtr<FJsonObject>`).
 
 Register listeners before `init`, so no callback is missed. Registering again replaces the earlier callbacks. If the registration fails, the earlier ones are restored. An `unregister…` call removes the callbacks as soon as it is made, before the native SDK answers. Events already on their way to the game thread are dropped too. On iOS, `unregisterConversionListener` and `unregisterDeepLinkListener` only remove the plugin's callbacks, since the iOS SDK has no unsubscribe.
-
-A listener you register yourself replaces the one the Settings start registered. Then that listener's events no longer reach `UAppsFlyerSDKCallbacks` (see [Integration](BasicIntegration.md#receive-conversion-data-and-deep-links)).
 
 ## In-app events
 
@@ -238,9 +235,9 @@ FAppsFlyerApi::LogAdRevenue(AdRevenue);
 
 ## Deep linking
 
-- **Unified Deep Linking**: bind `OnDeepLinking` on the `UAppsFlyerSDKCallbacks` component, or register your own listener with `registerDeepLinkListener`. When `Status` is `Found`, read `deep_link_value` and the other members from `DeepLink`.
+- **Unified Deep Linking**: register a listener with `registerDeepLinkListener` and parse the payload with `UAppsFlyerRpcHelpers::ParseDeepLinkResult`. When `Status` is `Found`, read `deep_link_value` and the other members from `DeepLink`.
 - **A link from game code** (for example a link the player tapped in a web view): `performDeepLinking` with `FAppsFlyerPerformDeepLinkingParams`.
-- **Deferred deep links**: `disableAutomaticDeferredDeepLink` before `init` stops the automatic lookup, then `performDeferredDeepLinking` runs it. With Settings start, use the **Disable automatic deferred deep link** setting instead. See [Deep linking](deeplink.md#deferred-deep-links-when-you-choose).
+- **Deferred deep links**: `disableAutomaticDeferredDeepLink` before `init` stops the automatic lookup, then `performDeferredDeepLinking` runs it. See [Deep linking](deeplink.md#deferred-deep-links-when-you-choose).
 - **Configuration**: `setDeepLinkTimeout`, `setOneLinkCustomDomain`, `setResolveDeepLinkURLs`, `appendParametersToDeepLinkingURL`, `addPushNotificationDeepLinkPath`, `enableFacebookDeferredApplinks`, `setFacebookDeferredAppLink` (iOS).
 - **Invites**: `setAppInviteOneLink`, then `generateInviteLink`; `logInvite` records the invite.
 
@@ -289,7 +286,7 @@ Consent.SetHasConsentForAdStorage(true);
 FAppsFlyerApi::SetConsentData(Consent);
 ```
 
-With a CMP, turn on **Instruct the SDK to collect the TCF data from the device** in the settings, or call `EnableTCFDataCollection(true)` before `start`.
+With a CMP, call `EnableTCFDataCollection(true)` before `start`: the SDK reads the TCF consent string from the device.
 
 Other privacy calls: `anonymizeUser`, `setDisableAdvertisingIdentifiers`, `setSharingFilterForPartners`, `clearUserPii`, and on iOS `setDisableIDFVCollection` and `setDisableCollectASA`.
 

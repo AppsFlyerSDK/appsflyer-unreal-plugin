@@ -2,9 +2,6 @@
 
 #include "Sdk7ApiTile.h"
 
-#include "AppsFlyerConversionData.h"
-#include "AppsFlyerRpcTypes.h"
-#include "AppsFlyerSDKCallbacks.h"
 
 #include "Blueprint/WidgetLayoutLibrary.h"
 #include "Components/CapsuleComponent.h"
@@ -96,47 +93,6 @@ ASdk7PlaygroundPlayerController::ASdk7PlaygroundPlayerController()
 {
 	// The cursor is shown so a click works like a tap (walk to the point, call the tile again).
 	bShowMouseCursor = true;
-
-	AppsFlyerCallbacks = CreateDefaultSubobject<UAppsFlyerSDKCallbacks>(TEXT("AppsFlyerCallbacks"));
-}
-
-namespace
-{
-	FString AfValue(const TMap<FString, FString>& Map, const TCHAR* Key)
-	{
-		const FString* Value = Map.Find(Key);
-		return Value ? *Value : FString(TEXT("-"));
-	}
-}
-
-void ASdk7PlaygroundPlayerController::HandleDeepLinking(const FAppsFlyerDeepLinkResult& Result)
-{
-	const TCHAR* Status = Result.Status == EAppsFlyerDeepLinkStatus::Found ? TEXT("FOUND")
-		: Result.Status == EAppsFlyerDeepLinkStatus::Error ? TEXT("ERROR") : TEXT("NOT_FOUND");
-	UE_LOG(LogSdk7Playground, Display, TEXT("[AF_DeepLink] onDeepLinking: status=%s deferred=%s deep_link_value=%s media_source=%s campaign=%s%s"),
-		Status, *AfValue(Result.DeepLink, TEXT("is_deferred")), *AfValue(Result.DeepLink, TEXT("deep_link_value")),
-		*AfValue(Result.DeepLink, TEXT("media_source")), *AfValue(Result.DeepLink, TEXT("campaign")),
-		Result.Error.IsEmpty() ? TEXT("") : *FString::Printf(TEXT(" error=%s"), *Result.Error));
-	UE_LOG(LogSdk7Playground, Display, TEXT("[AF_DeepLink] onDeepLinking payload: %s"), *Result.DeepLinkJson);
-}
-
-void ASdk7PlaygroundPlayerController::HandleConversionData(const FAppsFlyerConversionData& Data)
-{
-	const TMap<FString, FString>& Install = Data.InstallData;
-	UE_LOG(LogSdk7Playground, Display, TEXT("[AF_DeepLink] onConversionDataSuccess: af_status=%s is_first_launch=%s deep_link_value=%s media_source=%s campaign=%s"),
-		*AfValue(Install, TEXT("af_status")), *AfValue(Install, TEXT("is_first_launch")), *AfValue(Install, TEXT("deep_link_value")),
-		*AfValue(Install, TEXT("media_source")), *AfValue(Install, TEXT("campaign")));
-	FString All;
-	for (const TPair<FString, FString>& Pair : Install)
-	{
-		All += FString::Printf(TEXT("%s%s=%s"), All.IsEmpty() ? TEXT("") : TEXT(", "), *Pair.Key, *Pair.Value);
-	}
-	UE_LOG(LogSdk7Playground, Display, TEXT("[AF_DeepLink] onConversionDataSuccess payload: %s"), *All);
-}
-
-void ASdk7PlaygroundPlayerController::HandleConversionDataFailure(const FString& Error)
-{
-	UE_LOG(LogSdk7Playground, Warning, TEXT("[AF_DeepLink] onConversionDataFail: %s"), *Error);
 }
 
 void ASdk7PlaygroundPlayerController::BeginDestroy()
@@ -147,11 +103,6 @@ void ASdk7PlaygroundPlayerController::BeginDestroy()
 
 void ASdk7PlaygroundPlayerController::BeginPlay()
 {
-	// Bind before Super::BeginPlay: the component replays early events from its own BeginPlay.
-	AppsFlyerCallbacks->OnDeepLinking.AddDynamic(this, &ASdk7PlaygroundPlayerController::HandleDeepLinking);
-	AppsFlyerCallbacks->OnConversionDataReceived.AddDynamic(this, &ASdk7PlaygroundPlayerController::HandleConversionData);
-	AppsFlyerCallbacks->OnConversionDataRequestFailure.AddDynamic(this, &ASdk7PlaygroundPlayerController::HandleConversionDataFailure);
-
 	Super::BeginPlay();
 
 	if (IsLocalController() && !LogCapture)

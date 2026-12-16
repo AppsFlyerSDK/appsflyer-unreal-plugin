@@ -9,9 +9,6 @@
 
 class ASdk7ApiTile;
 class FSdk7LogCapture;
-class UAppsFlyerSDKCallbacks;
-struct FAppsFlyerConversionData;
-struct FAppsFlyerDeepLinkResult;
 class STextBlock;
 class SWidget;
 
@@ -40,17 +37,6 @@ protected:
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 
 private:
-	/** Listener events of the Settings-driven start, logged with an [AF_DeepLink] prefix. */
-	UPROPERTY(VisibleAnywhere, Category = "AppsFlyer")
-	TObjectPtr<UAppsFlyerSDKCallbacks> AppsFlyerCallbacks;
-
-	UFUNCTION()
-	void HandleDeepLinking(const FAppsFlyerDeepLinkResult& Result);
-	UFUNCTION()
-	void HandleConversionData(const FAppsFlyerConversionData& Data);
-	UFUNCTION()
-	void HandleConversionDataFailure(const FString& Error);
-
 	/** True on phones, or when the game view is taller than it is wide. */
 	bool IsPortrait() const;
 

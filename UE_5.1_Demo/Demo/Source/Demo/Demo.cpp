@@ -15,7 +15,7 @@ public:
 #if PLATFORM_IOS || PLATFORM_ANDROID
 		// Not here directly: in a monolithic iOS build this module can start before the AppsFlyerSDK
 		// module has created its RPC client, and the call fails with not_started. After engine init
-		// the client is up and auto-init has queued its listener, so this one replaces it.
+		// the client is up. The plugin does not start the SDK, so one of these two always does.
 		PostEngineInitHandle = FCoreDelegates::OnPostEngineInit.AddLambda([]() {
 			// A QA build (Content/AfQa/af-qa.env staged) runs the scripted auto-run for the E2E runner.
 			if (AfQaConfig::IsQaBuild())

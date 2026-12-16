@@ -1,16 +1,11 @@
 // Copyright 1998-2018 Epic Games, Inc. All Rights Reserved.
 
 #include "AppsFlyerSDK.h"
-#include "AppsFlyerSDKSettings.h"
 
-#include "ISettingsModule.h"
 #include "RpcUnreal/AppsFlyerRpcUnreal.h"
-#include "Settings/AppsFlyerAutoInit.h"
 
 DEFINE_LOG_CATEGORY(LogAppsFlyerSDK);
 
-// Define the namespace to use with LOCTEXT
-#define LOCTEXT_NAMESPACE "AppsFlyerSDK"
 
 /**
  * Module implementation boilerplate for regular modules.
@@ -29,23 +24,9 @@ IMPLEMENT_MODULE(FAppsFlyerSDK, AppsFlyerSDK)
 
 void FAppsFlyerSDK::StartupModule()
 {
-    // Register settings: `Settings -> Project Settings -> Plugins -> AppsFlyer SDK`
-    if (ISettingsModule* settingsModule = FModuleManager::GetModulePtr<ISettingsModule>("Settings"))
-    {
-        settingsModule->RegisterSettings("Project", "Plugins", "AppsFlyer SDK",
-                                 LOCTEXT("RuntimeSettingsName", "AppsFlyer SDK"),
-                                 LOCTEXT("RuntimeSettingsDescription", "Configure bundle(plugin)"),
-                        GetMutableDefault<UAppsFlyerSDKSettings>());
-        UE_LOG(LogAppsFlyerSDK, Display, TEXT("[StartupModule][RegisterSettings] Done"));
-    }
-
-    // SDK 7 RPC client: JNI transport on Android, stub transport elsewhere for now.
+    // SDK 7 RPC client: JNI transport on Android, Swift bridge on iOS, stub transport elsewhere.
+    // The plugin does not start the SDK: the game registers its listeners and calls init and start.
     AppsFlyerRpcUnreal::Startup();
-
-#if PLATFORM_ANDROID || PLATFORM_IOS
-    // Settings-driven start. Does nothing without a dev key, so a game can run the chain itself.
-    AppsFlyerAutoInit::RunFromProjectSettings();
-#endif
 }
 
 void FAppsFlyerSDK::ShutdownModule()
@@ -54,4 +35,3 @@ void FAppsFlyerSDK::ShutdownModule()
     UE_LOG(LogAppsFlyerSDK, Warning, TEXT("AppsFlyerSDK stopped"));
 }
 
-#undef LOCTEXT_NAMESPACE

@@ -2,11 +2,31 @@
 
 Plugin 7.1 moves to AppsFlyer SDK 7. The game no longer calls the native SDKs through hand-written wrappers. It calls a generated API that covers every SDK 7 method on both platforms, through the AppsFlyer RPC bridge.
 
-## What stays
+## The plugin no longer starts the SDK
 
-- **Project settings**: the same page and the same `DefaultEngine.ini` keys, so your values carry over. New: **AppsFlyer Dev Key IOS**, **Disable AppSetId collection** and **Disable automatic deferred deep link**.
-- **Settings start**: with a dev key set, the SDK still starts with no code.
-- **`UAppsFlyerSDKCallbacks`**: `OnConversionDataReceived` and `OnConversionDataRequestFailure` are unchanged.
+In 6.x, a dev key in **Project Settings > Plugins > AppsFlyer SDK** was enough: the plugin started the SDK at launch, and the `AppsFlyerSDKCallbacks` component received conversion data. In 7.1 your game owns the setup, as in the other AppsFlyer SDK 7 plugins:
+
+- **Project settings page**: removed. The `[/Script/AppsFlyerSDK.AppsFlyerSDKSettings]` section in `DefaultEngine.ini` is no longer read. Pass the dev key and Apple app ID to `init`, and make the calls that replace the other settings (table below).
+- **`UAppsFlyerSDKCallbacks` component**: removed. Register the conversion and deep-link listeners yourself.
+
+**If you only set a dev key in 6.x and add no code, the SDK does not start after the update.** No install, session or conversion data is reported, and the build gives no error. Add the setup from [Integration](BasicIntegration.md) before you ship.
+
+| 6.x setting | 7.1 call, before `init` |
+| --- | --- |
+| AppsFlyer Dev Key, AppsFlyer Dev Key IOS | `FAppsFlyerInitParams::DevKey` |
+| Apple App ID | `FAppsFlyerInitParams::SetAppId` (iOS) |
+| Is Debug | `enableDebug(true)` |
+| Currency Code | `setCurrencyCode` |
+| Disable SKAdNetwork | `setDisableSKAdNetwork(true)` (iOS) |
+| Instruct the SDK to collect the TCF data | `enableTCFDataCollection(true)` |
+| Disable AppSetId collection | `disableAppSetId` (Android) |
+| Automatically start the AppsFlyer SDK | `start` in your `registerSessionReadyListener` callback |
+
+| 6.x component event | 7.1 listener |
+| --- | --- |
+| `OnConversionDataReceived` (`InstallData`) | `registerConversionListener`, success callback: `Payload.Data` holds the same members |
+| `OnConversionDataRequestFailure` | `registerConversionListener`, failure callback: `Payload.Data["error"]` |
+| `OnAppOpenAttribution` / `OnAppOpenAttributionFailure` | `registerDeepLinkListener` with `ParseDeepLinkResult` (Unified Deep Linking) |
 
 ## What changes
 
@@ -14,10 +34,10 @@ Plugin 7.1 moves to AppsFlyer SDK 7. The game no longer calls the native SDKs th
 | --- | --- | --- |
 | API | `UAppsFlyerSDKBlueprint`: 13 functions | `FAppsFlyerApi` (C++) and `UAppsFlyerSDKLibrary` (Blueprint, **AppsFlyer \| SDK 7**): 80 methods |
 | Results | Synchronous return values (`getAppsFlyerUID` returned `FString`) | Every call is asynchronous and completes on the game thread |
-| Deep links | `OnAppOpenAttribution` / `OnAppOpenAttributionFailure` | `OnDeepLinking` with `FAppsFlyerDeepLinkResult` (Unified Deep Linking) |
+| Deep links | `OnAppOpenAttribution` / `OnAppOpenAttributionFailure` | `registerDeepLinkListener`, parsed with `ParseDeepLinkResult` into `FAppsFlyerDeepLinkResult` (Unified Deep Linking) |
 | Purchase validation result | `OnValidateAndLogInAppPurchaseComplete` on the component | The completion of the `validateAndLogInAppPurchase` call |
-| ATT | `waitForATTUserAuthorizationWithTimeoutInterval` | Turn off auto start and call `start` after the prompt ([iOS](iOS.md#app-tracking-transparency)) |
-| Auto start | `start` at launch | `start` on each session-ready event: at launch and on each return to the foreground |
+| ATT | `waitForATTUserAuthorizationWithTimeoutInterval` | Call `start` after the prompt ([iOS](iOS.md#app-tracking-transparency)) |
+| Start | The plugin called `start` at launch | Your game calls `start` on each session-ready event: at launch and on each return to the foreground |
 | Engine | UE 4 and 5 | UE 5.7 (other 5.x versions not verified yet) |
 | Android | Maven Central | Also `https://art.af-sdk.io/android/maven/` (added by the plugin) |
 | iOS | Static `AppsFlyerLib` | Dynamic `AppsFlyerLib` and `AppsFlyerRPC`, embedded with their privacy manifests; iOS 15.0+ |
@@ -69,15 +89,29 @@ UAppsFlyerSDKBlueprint::setRemoteNotificationsToken(Token);
 FAppsFlyerApi::UpdateServerUninstallToken(BytesToHex(Token.GetData(), Token.Num()));
 ```
 
+**Conversion data**
+
+```cpp
+// 6.x: bound on the AppsFlyerSDKCallbacks component
+void AMyActor::OnConversionData(const FAppsFlyerConversionData& Data) { Data.InstallData["af_status"]; }
+
+// 7.1: registered before init
+FAppsFlyerApi::RegisterConversionListener(
+	[](const FAppsFlyerCallbackPayload& Data) { Data.Data.FindRef(TEXT("af_status")); },
+	[](const FAppsFlyerCallbackPayload& Error) { Error.Data.FindRef(TEXT("error")); });
+```
+
 **Direct deep link**
 
-Bind **On Deep Linking** on the `AppsFlyerSDKCallbacks` component instead of **On App Open Attribution**. Read `deep_link_value` from `Result.DeepLink` when `Result.Status` is `Found`. See [Deep linking](deeplink.md).
+Register a deep-link listener instead of binding **On App Open Attribution**. Parse the payload with **Parse Deep Link Result** and read `deep_link_value` from `Result.DeepLink` when `Result.Status` is `Found`. See [Deep linking](deeplink.md).
 
 ## Checklist
 
 1. Replace the plugin folder, then regenerate project files and rebuild.
-2. Replace the 6.x Blueprint nodes and C++ calls (table above).
-3. Move deep-link handling to `OnDeepLinking`.
-4. iOS with ATT: turn off auto start and call `start` after the prompt.
-5. Android with a custom Gradle setup: check that `art.af-sdk.io` is reachable ([Android](Android.md#custom-gradle-setups)).
-6. Check on a device that the install, sessions, conversion data and deep links arrive (with **Is Debug** on, look for the SDK's launch request in the logs).
+2. Add the SDK setup to your game: listeners, the calls that replace your 6.x settings, `init`, and `start` on session ready ([Integration](BasicIntegration.md)).
+3. Remove the `AppsFlyerSDKCallbacks` component from your actors and move its handlers to the listeners.
+4. Replace the 6.x Blueprint nodes and C++ calls (table above).
+5. Move deep-link handling to `registerDeepLinkListener`.
+6. iOS with ATT: call `start` after the prompt.
+7. Android with a custom Gradle setup: check that `art.af-sdk.io` is reachable ([Android](Android.md#custom-gradle-setups)).
+8. Check on a device that the install, sessions, conversion data and deep links arrive (with `enableDebug(true)`, look for the SDK's launch request in the logs).

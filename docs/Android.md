@@ -16,10 +16,9 @@ C++ and Blueprint API: [API reference](API.md). Startup order and threads: [SDK 
 ### At a glance
 
 1. **Install** the plugin ([Installation](Installation.md)).
-2. **Set** the dev key under **Project Settings > Plugins > AppsFlyer SDK** ([Integration](BasicIntegration.md)).
-3. **Add** the `AppsFlyerSDKCallbacks` component to an actor to receive conversion data and deep links.
-4. **Optional:** intent filters for OneLink App Links and URI schemes ([Deep linking](deeplink.md#android-app-links-and-uri-schemes)).
-5. **Package** for Android and check the [success criteria](#success-criteria).
+2. **Set up** the SDK in your game: conversion and deep-link listeners, then `init` with the dev key and `start` ([Integration](BasicIntegration.md)).
+3. **Optional:** intent filters for OneLink App Links and URI schemes ([Deep linking](deeplink.md#android-app-links-and-uri-schemes)).
+4. **Package** for Android and check the [success criteria](#success-criteria).
 
 **On this page:** [Checklist](#integration-checklist) · [What the plugin adds](#what-the-plugin-adds) · [Privacy and the advertising ID](#privacy-and-the-advertising-id) · [Uninstall measurement](#uninstall-measurement) · [Android-only methods](#android-only-methods) · [Troubleshooting](#troubleshooting)
 
@@ -28,12 +27,12 @@ C++ and Blueprint API: [API reference](API.md). Startup order and threads: [SDK 
 ## Integration checklist
 
 - [ ] **1. Plugin** in `Plugins/AppsFlyerSDK` and enabled ([Installation](Installation.md)).
-- [ ] **2. Dev key** in the plugin settings. Keep it out of source control if you need to ([Integration](BasicIntegration.md#project-settings)).
-- [ ] **3. Callbacks**: `AppsFlyerSDKCallbacks` component in your first level, or your own listeners ([API](API.md#listeners)).
+- [ ] **2. Setup** in your game: dev key passed to `init`, kept out of source control if you need to ([Integration](BasicIntegration.md#keep-the-dev-key-out-of-source-control)).
+- [ ] **3. Listeners**: conversion and deep-link listeners registered before `init` ([API](API.md#listeners)).
 - [ ] **4. Deep links**: intent filters and the SHA-256 fingerprint in the OneLink template, if you use OneLink ([Deep linking](deeplink.md#android-app-links-and-uri-schemes)).
 - [ ] **5. Custom Gradle setup**: if `settings.gradle` uses `FAIL_ON_PROJECT_REPOS`, add the AppsFlyer repository there ([below](#custom-gradle-setups)).
 - [ ] **6. Advertising ID**: remove the `AD_ID` permission if your app must not use it ([Privacy](#privacy-and-the-advertising-id)).
-- [ ] **7. Release build**: turn off **Is Debug**.
+- [ ] **7. Release build**: no `enableDebug(true)`.
 - [ ] **8. Build and run**: check the [success criteria](#success-criteria).
 
 ### Success criteria
@@ -41,10 +40,10 @@ C++ and Blueprint API: [API reference](API.md). Startup order and threads: [SDK 
 | # | Check | How |
 | --- | --- | --- |
 | 1 | The APK builds | Gradle resolves `com.appsflyer:af-android-sdk` 7.1.0 |
-| 2 | The SDK starts | With **Is Debug** on, logcat (filter `AppsFlyer`) shows the SDK's launch request and its response |
-| 3 | Conversion data arrives | `OnConversionDataReceived` fires on the first launch; `af_status` is `Organic` or `Non-organic` |
+| 2 | The SDK starts | With `enableDebug(true)` before `init`, logcat (filter `AppsFlyer`) shows the SDK's launch request and its response |
+| 3 | Conversion data arrives | Your conversion listener's success callback fires on the first launch; `af_status` is `Organic` or `Non-organic` |
 | 4 | Sessions | Each return to the foreground starts a new session (session-ready fires again) |
-| 5 | Deep links (optional) | Opening a OneLink fires `OnDeepLinking` with `Status` `Found`, on a cold and a warm start |
+| 5 | Deep links (optional) | Opening a OneLink fires your deep-link listener; `ParseDeepLinkResult` gives `Status` `Found`, on a cold and a warm start |
 
 ---
 
@@ -67,7 +66,7 @@ The AppsFlyer repository is declared in the project's `build.gradle`. If your bu
 ## Privacy and the advertising ID
 
 - **Google Play `AD_ID`**: if your app must not use the advertising ID (for example apps for children), remove the permission in your manifest with `tools:node="remove"`, or call `setDisableAdvertisingIdentifiers(true)`.
-- **App Set ID**: turn on **Disable AppSetId collection** in the plugin settings, or call `disableAppSetId`.
+- **App Set ID**: call `disableAppSetId` before `init`.
 - **Consent**: DMA / GDPR and TCF ([API](API.md#consent-and-privacy)).
 
 ## Uninstall measurement
@@ -83,8 +82,8 @@ See [API: Android-only methods](API.md#android-only-methods). On iOS they comple
 | Symptom | What to do |
 | --- | --- |
 | `Could not find com.appsflyer:af-android-sdk:7.1.0` | The `art.af-sdk.io` repository is missing. See [Custom Gradle setups](#custom-gradle-setups) |
-| No AppsFlyer lines in logcat | Turn on **Is Debug**, check that the dev key is set for Android, and filter logcat by `AppsFlyer`. Plugin messages from the engine log start with `LogAppsFlyerSDK` |
-| No conversion data | Check that an `AppsFlyerSDKCallbacks` component is in the level, and that your code does not register its own conversion listener (it replaces the component's events) |
+| No AppsFlyer lines in logcat | Check that your game calls `init` and `start`, call `enableDebug(true)` before `init`, check the dev key, and filter logcat by `AppsFlyer`. Plugin messages from the engine log start with `LogAppsFlyerSDK` |
+| No conversion data | Register the conversion listener before `init`, and register it once: registering again replaces the earlier callbacks |
 | A call completes with `unsupported_platform` | The method is iOS-only ([API](API.md#ios-only-methods)) |
 | No deep link on a warm start | Check that the intent filter is on the game activity and that App Links verification passed (`adb shell pm get-app-links <package>`) |
 | An event logged during `stop(true)` is sent after `stop(false)` | Known Android SDK issue (DELIVERY-139540), not fixed yet |

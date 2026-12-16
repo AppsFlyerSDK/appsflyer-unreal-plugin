@@ -18,7 +18,6 @@ public class AppsFlyerSDK : ModuleRules
 		PublicDependencyModuleNames.AddRange(new string[] { "Engine", "Core", "CoreUObject", "Projects" });
 		// SDK 7: public generated headers use FJsonObject (Dom/JsonObject.h).
 		PublicDependencyModuleNames.Add("Json");
-		PrivateIncludePathModuleNames.AddRange(new string[] { "Settings" });
 
 		if (Target.Platform == UnrealTargetPlatform.IOS)
 		{

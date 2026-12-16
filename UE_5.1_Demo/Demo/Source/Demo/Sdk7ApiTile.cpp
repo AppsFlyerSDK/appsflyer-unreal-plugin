@@ -1,6 +1,7 @@
 #include "Sdk7ApiTile.h"
 
 #include "Sdk7PlaygroundPlayerController.h"
+#include "DemoAppsFlyerStart.h"
 
 #include "Components/BoxComponent.h"
 #include "Components/StaticMeshComponent.h"
@@ -11,7 +12,6 @@
 #include "Engine/StaticMesh.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
-#include "Misc/ConfigCacheIni.h"
 #include "UObject/ConstructorHelpers.h"
 
 DEFINE_LOG_CATEGORY(LogSdk7Playground);
@@ -161,23 +161,10 @@ void ASdk7ApiTile::Invoke()
 	{
 	case ESdk7DemoCall::Init:
 	{
-		// Same values as auto-init: the AppsFlyer SDK plugin settings. Read through GConfig
-		// because UAppsFlyerSDKSettings is not exported from the plugin module.
-		const TCHAR* Section = TEXT("/Script/AppsFlyerSDK.AppsFlyerSDKSettings");
-		FString DevKey;
-		FString AppleAppId;
-		GConfig->GetString(Section, TEXT("appsFlyerDevKey"), DevKey, GEngineIni);
-		GConfig->GetString(Section, TEXT("appleAppID"), AppleAppId, GEngineIni);
-#if PLATFORM_IOS
-		FString DevKeyIOS;
-		GConfig->GetString(Section, TEXT("appsFlyerDevKeyIOS"), DevKeyIOS, GEngineIni);
-		if (!DevKeyIOS.TrimStartAndEnd().IsEmpty())
-		{
-			DevKey = DevKeyIOS;
-		}
-#endif
-		DevKey.TrimStartAndEndInline();
-		AppleAppId.TrimStartAndEndInline();
+		// Same values as the Demo's own setup at launch.
+		const FDemoAppsFlyerConfig Config = DemoAppsFlyerStart::LoadConfig();
+		const FString& DevKey = Config.DevKey;
+		const FString& AppleAppId = Config.AppleAppId;
 
 		FAppsFlyerInitParams Params;
 		Params.DevKey = DevKey;
