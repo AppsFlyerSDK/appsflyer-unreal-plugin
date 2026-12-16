@@ -25,6 +25,25 @@ public:
 	UFUNCTION()
 	void OnDeepLink(const FAppsFlyerDeepLinkResult& Result);
 
+	// Latent node pins (AppsFlyerAsyncActions.h).
+	UFUNCTION()
+	void OnAsyncSuccess(const FAppsFlyerResult& Result);
+
+	UFUNCTION()
+	void OnAsyncFailure(const FAppsFlyerResult& Result);
+
+	UFUNCTION()
+	void OnAsyncStringSuccess(const FString& Value, const FAppsFlyerStringResult& Result);
+
+	UFUNCTION()
+	void OnAsyncStringFailure(const FString& Value, const FAppsFlyerStringResult& Result);
+
+	TArray<FAppsFlyerResult> AsyncSuccesses;
+	TArray<FAppsFlyerResult> AsyncFailures;
+	TArray<FString> AsyncStringValues;
+	TArray<FAppsFlyerStringResult> AsyncStringSuccesses;
+	TArray<FAppsFlyerStringResult> AsyncStringFailures;
+
 	TArray<FAppsFlyerConversionData> Conversions;
 	TArray<FString> Failures;
 	TArray<FAppsFlyerDeepLinkResult> DeepLinks;

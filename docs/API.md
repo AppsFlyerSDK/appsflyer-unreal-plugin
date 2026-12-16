@@ -81,6 +81,19 @@ FAppsFlyerApi::IsStopped().Then([](const FAppsFlyerBoolResult& Result) { /* Resu
 
 In Blueprint, each node has an **On Complete** delegate pin. Bind a custom event to it, or leave it unconnected to fire and forget.
 
+### Async Blueprint nodes
+
+Four calls also have an async node (category **AppsFlyer | SDK 7 | Async**). It has **On Success** and **On Failure** exec pins, so the graph continues where the result is ready, with no custom event:
+
+| Node | On Success / On Failure outputs |
+| --- | --- |
+| `init (async)` | `Result` (`FAppsFlyerResult`) |
+| `start (async)` | `Result`. With **Await Response**, the node waits for the server to answer the launch request |
+| `getAppsFlyerUID (async)` | `Value` (the AppsFlyer ID) and `Result`. `Value` is empty when the SDK has no ID yet (`Result.bHasValue` is false) |
+| `validateAndLogInAppPurchase (async)` | `Result`. `Result.DataJson` holds the validation response |
+
+Exactly one of the two pins fires, once, on the game thread. The node stays alive until then, also in editor utility graphs.
+
 ### Calls that wait for the server
 
 These calls complete only when the AppsFlyer server answers, which can take a second or more:

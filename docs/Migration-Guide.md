@@ -22,16 +22,16 @@ Plugin 7.1 moves to AppsFlyer SDK 7. The game no longer calls the native SDKs th
 | Android | Maven Central | Also `https://art.af-sdk.io/android/maven/` (added by the plugin) |
 | iOS | Static `AppsFlyerLib` | Dynamic `AppsFlyerLib` and `AppsFlyerRPC`, embedded with their privacy manifests; iOS 15.0+ |
 
-Blueprints that use 6.x nodes show them as missing after the update. Replace each one with the SDK 7 node from the table below.
+Blueprints that use 6.x nodes show them as missing after the update. Replace each one with the SDK 7 node from the table below. For a call whose result the graph waits for (the AppsFlyer ID, a purchase validation), use the async node: it continues from **On Success** or **On Failure**, so the graph reads like the 6.x one ([API: async Blueprint nodes](API.md#async-blueprint-nodes)).
 
 ## API mapping
 
 | 6.x (`UAppsFlyerSDKBlueprint`) | 7.1 Blueprint node | 7.1 C++ (`FAppsFlyerApi::`) |
 | --- | --- | --- |
-| `start()` | `start` | `Start(bAwaitResponse = false)` |
+| `start()` | `start`, or `start (async)` | `Start(bAwaitResponse = false)` |
 | `logEvent(eventName, values)` | `logEvent` | `LogEvent(FAppsFlyerLogEventParams)` (`EventName`, `EventValues` or `EventValuesJson`, `bAwaitResponse`) |
 | `setCustomerUserId(id)` | `setCustomerUserId` | `SetCustomerUserId(Id)` |
-| `getAppsFlyerUID()` → `FString` | `getAppsFlyerUID` → `FAppsFlyerStringResult` | `GetAppsFlyerUID(OnComplete)` |
+| `getAppsFlyerUID()` → `FString` | `getAppsFlyerUID (async)`: **On Success** with `Value` | `GetAppsFlyerUID(OnComplete)` |
 | `advertisingIdentifier()` | none | none: SDK 7 has no method for it |
 | `waitForATTUserAuthorizationWithTimeoutInterval(t)` | none | none: delay `start` instead |
 | `setRemoteNotificationsToken(TArray<uint8>)` | `updateServerUninstallToken` | `UpdateServerUninstallToken(FString)`: on iOS, the token hex-encoded |
@@ -39,7 +39,7 @@ Blueprints that use 6.x nodes show them as missing after the update. Replace eac
 | `SetConsentForGDPRUser(dataUsage, adsPersonalization)` | `setConsentData` | `SetConsentData` with `bIsUserSubjectToGDPR = true` and the consent fields |
 | `SetConsentForNonGDPRUser()` | `setConsentData` | `SetConsentData` with `bIsUserSubjectToGDPR = false` |
 | `SetConsentData(...)`, `SetConsentDataTOptional(...)` | `setConsentData` | `SetConsentData(FAppsFlyerSetConsentDataParams)`; optional fields have `SetHas…` setters |
-| `ValidateAndLogInAppPurchase(...)` | `validateAndLogInAppPurchase` | `ValidateAndLogInAppPurchase(FAppsFlyerValidateAndLogInAppPurchaseParams)` |
+| `ValidateAndLogInAppPurchase(...)` | `validateAndLogInAppPurchase (async)`: the result replaces `OnValidateAndLogInAppPurchaseComplete` | `ValidateAndLogInAppPurchase(FAppsFlyerValidateAndLogInAppPurchaseParams)` |
 | `logAdRevenue(...)` | `logAdRevenue` | `LogAdRevenue(FAppsFlyerLogAdRevenueParams)` |
 
 ## Examples
