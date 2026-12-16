@@ -1,12 +1,3 @@
----
-title: Android
-category: 5f9705393c689a065c409b23
-parentDoc: 651333ca92aa30003d84d423
-order: 4
-hidden: true
-slug: ue-android
----
-
 # Android
 
 The plugin needs no Java or Kotlin code from you. It adds the AppsFlyer Android SDK to the Gradle build of your app and passes the app's launch and deep-link intents to it.

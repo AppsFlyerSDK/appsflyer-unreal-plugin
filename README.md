@@ -16,7 +16,7 @@ slug: unreal-plugin
 
 # Unreal AppsFlyer Plugin
 
-v7.0.0
+v7.1.0
 
 AppsFlyer SDK 7 for Unreal Engine on Android and iOS: Android SDK 7.1.0 and iOS `AppsFlyerLib` 7.1.0, through the AppsFlyer RPC bridge. Developed and tested on Unreal Engine 5.7.
 

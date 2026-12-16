@@ -1,15 +1,6 @@
----
-title: Migration guide 6.x to 7
-category: 5f9705393c689a065c409b23
-parentDoc: 651333ca92aa30003d84d423
-order: 7
-hidden: true
-slug: ue-migration-guide
----
+# Migration guide: plugin 6.x to 7.1
 
-# Migration guide: plugin 6.x to 7.0
-
-Plugin 7.0 moves to AppsFlyer SDK 7. The game no longer calls the native SDKs through hand-written wrappers. It calls a generated API that covers every SDK 7 method on both platforms, through the AppsFlyer RPC bridge.
+Plugin 7.1 moves to AppsFlyer SDK 7. The game no longer calls the native SDKs through hand-written wrappers. It calls a generated API that covers every SDK 7 method on both platforms, through the AppsFlyer RPC bridge.
 
 ## What stays
 
@@ -19,7 +10,7 @@ Plugin 7.0 moves to AppsFlyer SDK 7. The game no longer calls the native SDKs th
 
 ## What changes
 
-| | 6.x | 7.0 |
+| | 6.x | 7.1 |
 | --- | --- | --- |
 | API | `UAppsFlyerSDKBlueprint`: 13 functions | `FAppsFlyerApi` (C++) and `UAppsFlyerSDKLibrary` (Blueprint, **AppsFlyer \| SDK 7**): 80 methods |
 | Results | Synchronous return values (`getAppsFlyerUID` returned `FString`) | Every call is asynchronous and completes on the game thread |
@@ -35,7 +26,7 @@ Blueprints that use 6.x nodes show them as missing after the update. Replace eac
 
 ## API mapping
 
-| 6.x (`UAppsFlyerSDKBlueprint`) | 7.0 Blueprint node | 7.0 C++ (`FAppsFlyerApi::`) |
+| 6.x (`UAppsFlyerSDKBlueprint`) | 7.1 Blueprint node | 7.1 C++ (`FAppsFlyerApi::`) |
 | --- | --- | --- |
 | `start()` | `start` | `Start(bAwaitResponse = false)` |
 | `logEvent(eventName, values)` | `logEvent` | `LogEvent(FAppsFlyerLogEventParams)` (`EventName`, `EventValues` or `EventValuesJson`, `bAwaitResponse`) |
@@ -59,7 +50,7 @@ Blueprints that use 6.x nodes show them as missing after the update. Replace eac
 // 6.x
 FString Uid = UAppsFlyerSDKBlueprint::getAppsFlyerUID();
 
-// 7.0
+// 7.1
 FAppsFlyerApi::GetAppsFlyerUID([](const FAppsFlyerStringResult& Result) {
 	if (Result.bSuccess && Result.bHasValue)
 	{
@@ -74,7 +65,7 @@ FAppsFlyerApi::GetAppsFlyerUID([](const FAppsFlyerStringResult& Result) {
 // 6.x
 UAppsFlyerSDKBlueprint::setRemoteNotificationsToken(Token);
 
-// 7.0 (BytesToHex is declared in Containers/UnrealString.h)
+// 7.1 (BytesToHex is declared in Containers/UnrealString.h)
 FAppsFlyerApi::UpdateServerUninstallToken(BytesToHex(Token.GetData(), Token.Num()));
 ```
 

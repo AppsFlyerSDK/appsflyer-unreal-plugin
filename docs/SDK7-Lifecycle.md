@@ -1,12 +1,3 @@
----
-title: SDK 7 lifecycle and threading
-category: 5f9705393c689a065c409b23
-parentDoc: 651333ca92aa30003d84d423
-order: 6
-hidden: true
-slug: ue-sdk7-lifecycle
----
-
 # SDK 7 lifecycle and threading
 
 When the plugin talks to the AppsFlyer SDK, in what order, and on which threads. Upgrading from plugin 6.x? See the [migration guide](Migration-Guide.md).

@@ -1,12 +1,3 @@
----
-title: iOS
-category: 5f9705393c689a065c409b23
-parentDoc: 651333ca92aa30003d84d423
-order: 5
-hidden: true
-slug: ue-ios
----
-
 # iOS
 
 The plugin needs no Objective-C or Swift code from you. It ships the AppsFlyer iOS SDK, embeds it in your app, and passes URLs that open the app to it. You configure App Tracking Transparency and Universal Links.
