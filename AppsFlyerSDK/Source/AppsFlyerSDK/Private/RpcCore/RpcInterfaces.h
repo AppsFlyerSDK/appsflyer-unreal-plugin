@@ -41,8 +41,9 @@ public:
     virtual bool parse(const std::string& text, JsonValue& out, std::string& error) const = 0;
 };
 
-// Runs RPC jobs off the game thread. Phase 1 uses one serial queue (RpcSerialWorker),
-// which keeps wire order: listeners, then setPluginInfo, then init, then start.
+// Runs RPC jobs off the game thread. RpcClient uses two serial queues (RpcSerialWorker),
+// one for quick calls and one for calls that wait on the network, and starts calls in
+// submit order across both: listeners, then setPluginInfo, then init, then start.
 class IRpcWorker {
 public:
     virtual ~IRpcWorker() = default;

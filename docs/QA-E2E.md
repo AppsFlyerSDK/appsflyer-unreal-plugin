@@ -15,7 +15,7 @@ The Demo project (`UE_5.1_Demo/Demo`) has a QA mode that calls the SDK 7 API in 
 7. `stop(true)`, `qa_suppressed`, `stop(false)` and `qa_resumed`.
 8. Worker lane probe (P2-10), in `[AF_QA][lanes]` lines:
    - `getAppsFlyerUID` timed 5 times;
-   - `logEvent` with `awaitResponse=true` and `validateAndLogInAppPurchase`, each on its own and with `getAppsFlyerUID` sent right behind it (`blocked=yes` when the fast call waited for the slow one);
+   - `logEvent` with `awaitResponse=true` and `validateAndLogInAppPurchase`, each on its own and with `getAppsFlyerUID` sent right behind it. These slow calls run on their own worker lane, so the quick call should not wait (`blocked=no`). The `lane_not_blocked` check fails on `blocked=yes`;
    - the longest frame while the probe ran (`max_frame_ms`).
 
    The purchase is made up, so the server answers 401. `no_fatal_errors` skips it through `ignore_http_urls`.

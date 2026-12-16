@@ -638,25 +638,162 @@ TEST("T-CORE-27", "Event routing on the game thread") {
     }
 }
 
-TEST("T-CORE-29", "Serial queue behaviour is explicit") {
+// Elapsed time since `start`, for lane timing checks.
+std::chrono::milliseconds sinceMs(std::chrono::steady_clock::time_point start) {
+    return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start);
+}
+
+const char* const kPurchaseParams =
+    "{\"purchase\":{\"purchaseType\":\"subscription\",\"purchaseToken\":\"t\",\"productId\":\"p\"}}";
+
+TEST("T-CORE-29", "A slow call does not hold up quick calls") {
     Harness h;
     ScriptedTransport::Reply slow;
     slow.delay = std::chrono::milliseconds(500);
     h.transport->setReply("validateAndLogInAppPurchase", slow);
 
     const auto start = std::chrono::steady_clock::now();
-    std::chrono::steady_clock::duration fastDoneAt{};
+    std::chrono::milliseconds fastDoneAt{0};
     bool fastDone = false;
-    h.client->execute("validateAndLogInAppPurchase",
-                      parse("{\"purchase\":{\"purchaseType\":\"subscription\",\"purchaseToken\":\"t\","
-                            "\"productId\":\"p\"}}"));
+    bool slowDone = false;
+    h.client->execute("validateAndLogInAppPurchase", parse(kPurchaseParams), [&](const RpcResult&) { slowDone = true; });
     h.client->execute("stop", parse("{\"isStopped\":false}"), [&](const RpcResult&) {
-        fastDoneAt = std::chrono::steady_clock::now() - start;
+        fastDoneAt = sinceMs(start);
         fastDone = true;
     });
     CHECK(h.pumpUntil([&] { return fastDone; }));
-    // Accepted Phase 1 cost: the fast call waits for the slow one.
-    CHECK(fastDoneAt >= std::chrono::milliseconds(450));
+    CHECK(fastDoneAt < std::chrono::milliseconds(300));
+    CHECK(!slowDone);
+    CHECK(h.pumpUntil([&] { return slowDone; }));
+
+    // Both lanes enter the transport in parallel, so the wire order of these two is not fixed.
+    const auto methods = h.transport->wireMethods();
+    CHECK_EQ(methods.size(), static_cast<std::size_t>(2));
+    if (methods.size() == 2) {
+        CHECK(std::find(methods.begin(), methods.end(), "validateAndLogInAppPurchase") != methods.end());
+        CHECK(std::find(methods.begin(), methods.end(), "stop") != methods.end());
+        const auto threads = h.transport->callerThreads();
+        CHECK(threads[0] != threads[1]);
+    }
+}
+
+TEST("T-CORE-L1", "Slow-call classification matches the Android bridge") {
+    auto slow = [](const char* method, const char* params) {
+        const MethodSpec* spec = findMethodSpec(method);
+        CHECK(spec != nullptr);
+        return spec != nullptr && RpcClient::isSlowCall(*spec, parse(params));
+    };
+    CHECK(slow("validateAndLogInAppPurchase", kPurchaseParams));
+    CHECK(slow("logEvent", "{\"eventName\":\"e\",\"awaitResponse\":true}"));
+    CHECK(!slow("logEvent", "{\"eventName\":\"e\",\"awaitResponse\":false}"));
+    CHECK(!slow("logEvent", "{\"eventName\":\"e\"}"));
+    CHECK(slow("start", "{\"awaitResponse\":true}"));
+    CHECK(!slow("start", "{}"));
+    CHECK(slow("generateInviteLink", "{}"));
+    CHECK(!slow("generateInviteLink", "{\"awaitResponse\":false}"));
+    CHECK(!slow("init", "{\"devKey\":\"k\"}"));
+    CHECK(!slow("getAppsFlyerUID", "{}"));
+    CHECK(!slow("stop", "{\"isStopped\":true}"));
+}
+
+TEST("T-CORE-L2", "A slow call starts only after earlier calls finish") {
+    Harness h;
+    ScriptedTransport::Reply slowInit;
+    slowInit.delay = std::chrono::milliseconds(300);
+    h.transport->setReply("init", slowInit);
+
+    bool initDone = false;
+    bool startDone = false;
+    bool startBeforeInitDone = false;
+    h.client->execute("init", parse("{\"devKey\":\"k\",\"appId\":\"1\"}"), [&](const RpcResult&) { initDone = true; });
+    h.client->execute("start", parse("{\"awaitResponse\":true}"), [&](const RpcResult&) {
+        startBeforeInitDone = !initDone;
+        startDone = true;
+    });
+    // The wire must not see start while init is still running.
+    std::this_thread::sleep_for(std::chrono::milliseconds(150));
+    for (const auto& method : h.transport->wireMethods()) {
+        CHECK(method != "start");
+    }
+    CHECK(h.pumpUntil([&] { return startDone; }));
+    CHECK(!startBeforeInitDone);
+    const auto methods = h.transport->wireMethods();
+    CHECK_EQ(methods.size(), static_cast<std::size_t>(3));
+    if (methods.size() == 3) {
+        CHECK_EQ(methods[0], std::string("setPluginInfo"));
+        CHECK_EQ(methods[1], std::string("init"));
+        CHECK_EQ(methods[2], std::string("start"));
+    }
+}
+
+TEST("T-CORE-L3", "Calls take their turn in submit order across lanes") {
+    Harness h;
+    ScriptedTransport::Reply slow;
+    slow.delay = std::chrono::milliseconds(400);
+    h.transport->setReply("logEvent", slow);
+
+    const auto start = std::chrono::steady_clock::now();
+    int done = 0;
+    std::chrono::milliseconds quickAfterTwoSlowAt{0};
+    auto count = [&](const RpcResult&) { ++done; };
+    h.client->execute("logEvent", parse("{\"eventName\":\"s1\",\"awaitResponse\":true}"), count);
+    h.client->execute("setCustomerUserId", parse("{\"customerId\":\"q1\"}"), count);
+    h.client->execute("logEvent", parse("{\"eventName\":\"s2\",\"awaitResponse\":true}"), count);
+    h.client->execute("setCustomerUserId", parse("{\"customerId\":\"q2\"}"), [&](const RpcResult&) {
+        quickAfterTwoSlowAt = sinceMs(start);
+        ++done;
+    });
+    CHECK(h.pumpUntil([&] { return done == 4; }));
+
+    std::vector<std::string> order;
+    for (const auto& request : h.transport->requests()) {
+        const Json j = Json::parse(request);
+        const Json& params = j["params"];
+        order.push_back(params.contains("eventName") ? params["eventName"].get<std::string>()
+                                                     : params.begin().value().get<std::string>());
+    }
+    CHECK_EQ(order.size(), static_cast<std::size_t>(4));
+    auto pos = [&order](const char* id) { return std::find(order.begin(), order.end(), id) - order.begin(); };
+    // s2 starts only after s1 and q1 have finished. q1 and q2 may reach the wire a moment
+    // before the slow call ahead of them (see RpcClient), so their place next to it is not fixed.
+    CHECK(pos("s1") < pos("s2"));
+    CHECK(pos("q1") < pos("s2"));
+    CHECK(pos("q1") < pos("q2"));
+    // q2 was queued behind s2, which could not take its turn until s1 finished.
+    CHECK(quickAfterTwoSlowAt >= std::chrono::milliseconds(350));
+}
+
+TEST("T-CORE-L4", "Shutdown fails a call waiting for its turn") {
+    Harness h;
+    ScriptedTransport::Reply slowStop;
+    slowStop.delay = std::chrono::milliseconds(300);
+    h.transport->setReply("stop", slowStop);
+
+    bool quickDone = false;
+    bool waitingDone = false;
+    RpcResult quick;
+    RpcResult waiting;
+    h.client->execute("stop", parse("{\"isStopped\":false}"), [&](const RpcResult& r) {
+        quick = r;
+        quickDone = true;
+    });
+    // The slow-lane call waits for the running quick call, holding its lane's thread.
+    h.client->execute("validateAndLogInAppPurchase", parse(kPurchaseParams), [&](const RpcResult& r) {
+        waiting = r;
+        waitingDone = true;
+    });
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+    while (h.transport->requests().empty() && std::chrono::steady_clock::now() < deadline) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    std::this_thread::sleep_for(std::chrono::milliseconds(20));  // let the slow lane reach the gate
+    h.client->shutdown();
+    CHECK(h.pumpUntil([&] { return quickDone && waitingDone; }));
+    CHECK(quick.success);
+    CHECK_EQ(waiting.error.code, std::string(ErrorCode::kShutdown));
+    for (const auto& method : h.transport->wireMethods()) {
+        CHECK(method != "validateAndLogInAppPurchase");
+    }
 }
 
 TEST("T-CORE-30", "Typed value decoding") {
