@@ -432,7 +432,7 @@
       "id": "phase_6",
       "name": "Consent / SDK stop toggle",
       "scenario_ref": "E2E-006",
-      "description": "Auto-run dispatches stop(true), an event that must be suppressed, then stop(false), and an event that must succeed. Verifies the privacy kill switch. Covers E2E-006.",
+      "description": "Auto-run dispatches stop(true), qa_suppressed (awaitResponse=false), stop(false), then qa_resumed (awaitResponse=true), back to back. Verifies the privacy kill switch. Covers E2E-006. Android reads the SDK's own logcat: the SDK builds a request body ('preparing data') only for a request it sends, so no request body may name qa_suppressed, also after stop(false). iOS device logs carry no SDK request lines, so iOS keeps the RPC-level checks.",
       "requires_fresh_install": false,
       "wait_after_trigger_sec": 5,
       "checks": [
@@ -451,14 +451,27 @@
           "fail_action": "fail"
         },
         {
-          "id": "suppressed_event_no_http",
-          "description": "While stopped, af_qa_suppressed must not produce an HTTP 200 response",
+          "id": "sdk_stop_cycle_in_logcat",
+          "description": "SDK logcat covers the stop cycle (otherwise suppressed_event_not_sent would pass on an empty log)",
+          "type": "count_matches",
+          "pattern": "\\[Plugin Bridge\\] RPC execute: stop",
+          "minimum": 2,
+          "fail_action": "fail",
+          "platforms": [
+            "android"
+          ]
+        },
+        {
+          "id": "suppressed_event_not_sent",
+          "description": "Event logged while stopped is never sent, also not after stop(false): no request body names qa_suppressed",
           "type": "absent",
           "patterns": [
-            "qa_suppressed.*response code:200",
-            "qa_suppressed.*response_status=200"
+            "\"eventName\":\"qa_suppressed\""
           ],
-          "fail_action": "fail"
+          "fail_action": "fail",
+          "platforms": [
+            "android"
+          ]
         },
         {
           "id": "resumed_event_http_200",

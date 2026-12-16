@@ -24,7 +24,7 @@ QA mode does not show the ATT prompt.
 | `phase_3` | Foreground deep link (`qa_deeplink_fg`) after a fresh install. | yes |
 | `phase_4` | Custom event with a number and a nested map. | no |
 | `phase_5` | Identity: customer user id, currency and additional data. | yes |
-| `phase_6` | `stop` toggle: the suppressed event gets no response, and the resumed event succeeds. | no |
+| `phase_6` | `stop` toggle. On Android, SDK logcat must show the stop cycle, and no request body may name `qa_suppressed`, also after `stop(false)`. | no |
 
 ## Credentials and the QA switch
 
@@ -71,4 +71,5 @@ Add `--phase phase_2` to run one phase. Reports are written to `.af-e2e/reports/
 - **iOS deep-link phases.** These phases launch the app with `-deepLinkURL <url>`. The QA auto-run passes that URL to the SDK as an `openURL`, which is the same path as a real custom-scheme open.
 - **Android deep links.** The Demo's activity has an intent filter for the scheme `demo` with host `deeplink`.
 - **iOS HTTP checks.** iOS has no HTTP status lines to read, so the plan counts the `[AF_QA] … result: SUCCESS` lines of awaited events instead. The same applies on a simulator and on a device.
+- **Phase 6 currently fails on Android.** This is a real SDK finding: Android SDK 7.0.4 sends an event logged while stopped once `stop(false)` follows within a few milliseconds. The SDK creates the queue task late and reads the stopped flag only when the task runs. Run `phase_6` together with the phases before it: on its own it sees no SDK logcat, and the `sdk_stop_cycle_in_logcat` guard fails it on purpose instead of letting an empty log pass.
 - **Local config.** A local `Config/<Platform>/<Platform>Engine.ini` with a dev key also starts the plugin's auto-init. The QA run then logs `[AF_QA][init] error:` if a second `init` is refused, and phase 1 treats that line as a failure. CI has no local ini.
