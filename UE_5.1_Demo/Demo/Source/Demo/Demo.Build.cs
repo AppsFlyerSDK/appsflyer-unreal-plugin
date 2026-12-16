@@ -10,11 +10,16 @@ public class Demo : ModuleRules
 	
 		PublicDependencyModuleNames.AddRange(new string[] { "Core", "CoreUObject", "Engine", "InputCore", "UMG", "AppsFlyerSDK" });
 
-		PrivateDependencyModuleNames.AddRange(new string[] {  });
+		PrivateDependencyModuleNames.AddRange(new string[] { "Slate", "SlateCore", "Json" });
 
-		// Uncomment if you are using Slate UI
-		// PrivateDependencyModuleNames.AddRange(new string[] { "Slate", "SlateCore" });
-		
+		if (Target.Platform == UnrealTargetPlatform.IOS)
+		{
+			// ATT prompt before the SDK start (DemoAppsFlyerStart.cpp).
+			PublicFrameworks.Add("AppTrackingTransparency");
+			// FIOSCoreDelegates::OnOpenURL: the QA auto-run forwards a -deepLinkURL launch argument.
+			PrivateDependencyModuleNames.Add("ApplicationCore");
+		}
+
 		// Uncomment if you are using online features
 		// PrivateDependencyModuleNames.Add("OnlineSubsystem");
 

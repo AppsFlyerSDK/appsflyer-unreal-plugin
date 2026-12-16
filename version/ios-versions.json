@@ -1,0 +1,11 @@
+{
+  "minimumIos": "15.0",
+  "appsflyerAppleRpc": "7.1.0",
+  "appsflyerFramework": "7.1.0",
+  "productRpc": "AppsFlyerRPC-dynamic",
+  "productFramework": "AppsFlyerLib-Dynamic",
+  "appsflyerAppleRpcUrl": "https://github.com/AppsFlyerSDK/appsflyer-apple-rpc/releases/download/7.1.0/AppsFlyerRPC-dynamic.xcframework.zip",
+  "appsflyerAppleRpcSha256": "fdc1df155302ebbd5adc98aa14f06a16cccef22cbea5632e0b6c7f386e5b4ebc",
+  "appsflyerFrameworkUrl": "https://github.com/AppsFlyerSDK/AppsFlyerFramework/releases/download/7.1.0/AppsFlyerLib-Dynamic.xcframework.zip",
+  "appsflyerFrameworkSha256": "a463e4708af432080a1611f32d13e6e1d570d1c04bd2d38259d6c9797d9bf464"
+}
