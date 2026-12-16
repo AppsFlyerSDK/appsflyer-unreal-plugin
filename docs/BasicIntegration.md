@@ -7,42 +7,84 @@ hidden: true
 slug: ue-integration
 ---
 
-# Setup
+# Integration
 
-Follow these steps to integrate the AppsFlyer Unreal Engine plugin into your app:
+With a dev key in the project settings, the plugin starts the AppsFlyer SDK by itself when the game launches on Android and iOS. No code is needed for installs, sessions, conversion data and deep links.
 
-1. Open **Settings** > **Project Settings...** and locate **AppsFlyer** under the **Plugins** section.
+## Project settings
 
-<img src="https://files.readme.io/bd168b6d3995208a72a0e3845b7e640d7cef8c6ba946c12952b73b9ca02b631a-1-Locate-AppsFlyer-SDK.png"  width="559"/>
+Open **Edit > Project Settings > Plugins > AppsFlyer SDK**.
 
-2. Setup the plugin:
--   **AppsFlyer Dev Key** - Obtain the Devkey from the AppsFlyer Dashboard in the App Settings section.
--   **Apple App ID** - Obtain the app ID from the iTunes store (without the `id` prefix)
--   **Is debug** - Once enabled, the AppsFlyer SDK will print detailed information to the log. Please make sure this is turned off before publishing the app to production. 
--   **Currency Code (only iOS)** - Set the app currency.
--   **Disable SKAdNetwork (Only iOS)** - Disable SKAdNetwork activity in the SDK.
--   **Automatically start the AppsFlyer SDK** - When set to `true`, the SDK start() API is triggered immediately after init and the session is reported automatically (before Blueprint events). When set to `false`, it's the developer's responsibility to call the start API from the Blueprint. See [here](#automatically-starting-the-sdk) for more details. 
--   **Instruct the SDK to collect the TCF data from the device** - When set to `true`, the SDK will attempt to fetch the TCF string from the device. This should typically be set if the app is integrating a CMP and would like the SDK to collect the user’s consent information from the CMP automatically.
+| Setting | Platform | Description |
+| --- | --- | --- |
+| AppsFlyer Dev Key | both | From **App settings** in the AppsFlyer dashboard. Leave it empty to start the SDK from your own code (see [API](API.md#start-the-sdk)). |
+| AppsFlyer Dev Key IOS | iOS | Optional: used on iOS instead of the key above. |
+| Apple App ID | iOS | The App Store ID, digits only, for example `123456789` (the `id` prefix is also accepted). |
+| Is Debug | both | Detailed SDK logs. Turn it off for release builds. |
+| Currency Code | iOS | Default currency of revenue events, for example `USD`. |
+| Disable SKAdNetwork | iOS | Stops the SDK's SKAdNetwork calls. |
+| Automatically start the AppsFlyer SDK | both | See [below](#automatic-start). |
+| Instruct the SDK to collect the TCF data from the device | both | Turn on with a CMP: the SDK reads the TCF consent string from the device. |
+| Disable AppSetId collection | Android | The SDK does not collect the App Set ID. |
 
-<img src="https://files.readme.io/168b339eda296f1c0601deca373eb3ebab02ac82c4f91dbba6156094f26fe7f2-2-Plugin-settings.png" width="869"/>
+The settings are stored in `Config/DefaultEngine.ini` under `[/Script/AppsFlyerSDK.AppsFlyerSDKSettings]`. To keep the dev key out of source control, move `appsFlyerDevKey` into `Config/Android/AndroidEngine.ini` and `Config/IOS/IOSEngine.ini` and don't commit those files.
 
+## What the plugin does at launch
 
-## Automatically Starting the SDK
+When the game launches, the plugin:
 
-The **Automatically start the AppsFlyer SDK** setting determines whether the AppsFlyer SDK should **automatically start sending data** when the application launches.
+1. registers the conversion and deep-link listeners that feed the [`AppsFlyerSDKCallbacks` component](#receive-conversion-data-and-deep-links);
+2. applies the settings above (debug logs, currency, TCF, SKAdNetwork, App Set ID);
+3. initializes the SDK with the dev key, and the Apple app ID on iOS;
+4. waits for the SDK to be ready (session ready).
 
--   **If AutoStart is enabled (true):**
-    -   The SDK’s start method is invoked as soon as the app starts
-    -   On iOS, it also starts AppsFlyer tracking whenever the app returns to the foreground
--   **If isAutoStart is disabled (false):**
-    -   The SDK does **not** start automatically
-    -   You must manually call the SDK’s **start** method at the appropriate time in the app logic. The SDK will **not** send a session on every background-foreground transition.
+With **Automatically start the AppsFlyer SDK** on, it then calls `start`, and again each time the app returns to the foreground. See [SDK 7 lifecycle](SDK7-Lifecycle.md) for the full startup sequence.
 
-#### When should this be toggled off?
+## Automatic start
 
-- When the app needs to perform some actions before starting the AppsFlyer the SDK, the feature should be toggled off. 
-- Examples: 
-	- Displaying the App Tracking Transparency prompt to the user on iOS and instructing the SDK to wait with sending the install request using the `waitForATTUserAuthorizationWithTimeoutInterval` API. 
-	- Collecting consent from the user and setting it into the SDK using `SetConsentData` .
-	- Collecting the Customer User ID and sending it with the install request using the `setCustomerUserId` API.
+- **On** (default): `start` runs as soon as the SDK is ready, and again each time the app returns to the foreground. The install and each session are reported with no code.
+- **Off**: the plugin stops after step 4, and your game calls `start` when it is ready.
 
+Turn it off when something must happen before the first request:
+
+- On iOS, showing the App Tracking Transparency prompt, so the install request carries the user's answer ([iOS guide](iOS.md#app-tracking-transparency)).
+- Collecting consent and passing it with `setConsentData`.
+- Setting the customer user ID with `setCustomerUserId`, so it is sent with the install.
+
+Call `start` from the session-ready listener, so it also runs when the app returns to the foreground:
+
+```cpp
+FAppsFlyerApi::RegisterSessionReadyListener([](const FAppsFlyerCallbackPayload&) {
+	// Consent, customer user ID, ATT answer...
+	FAppsFlyerApi::Start();
+});
+```
+
+## Receive conversion data and deep links
+
+Add the `AppsFlyerSDKCallbacks` component (`UAppsFlyerSDKCallbacks`, group **AppsFlyerSDK** in **Add Component**) to any actor in your level, and bind its events:
+
+| Event | Payload |
+| --- | --- |
+| `OnConversionDataReceived` | `FAppsFlyerConversionData`: `InstallData` holds the top-level members of the conversion data, for example `af_status` and `media_source`. |
+| `OnConversionDataRequestFailure` | The error message. |
+| `OnDeepLinking` | `FAppsFlyerDeepLinkResult`: `Status` (`Found`, `NotFound`, `Error`), `Error`, and `DeepLink` (the deep link's top-level members, for example `deep_link_value`). |
+
+Events run on the game thread. Conversion data often arrives before the first level has loaded. Such an event is held and delivered on the next tick to the first component that begins play, once, so it is not lost.
+
+These events come from the listeners the plugin registers at launch. A game that registers its own listener with `FAppsFlyerApi` gets that listener's events in C++ instead, and the component no longer receives them.
+
+See [Deep linking](deeplink.md) for OneLink setup.
+
+## Calling the SDK
+
+Use the **AppsFlyer | SDK 7** Blueprint nodes or `FAppsFlyerApi` in C++, for example to log in-app events:
+
+```cpp
+FAppsFlyerLogEventParams Event;
+Event.EventName = TEXT("af_level_achieved");
+Event.SetEventValues({{TEXT("af_level"), TEXT("5")}});
+FAppsFlyerApi::LogEvent(Event);
+```
+
+See the [API reference](API.md).

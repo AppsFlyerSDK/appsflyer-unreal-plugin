@@ -1,5 +1,29 @@
 # Release Notes
 
+### 7.0.0
+Release type: **Major**
+
+**Overview and Highlights:**
+
+- **AppsFlyer SDK 7**: Android SDK 7.1.0 (BOM) and iOS `AppsFlyerLib` 7.1.0, called through the AppsFlyer RPC bridge 7.1.0.
+- **Full API**: all 80 SDK 7 methods as C++ (`FAppsFlyerApi`) and Blueprint nodes (`UAppsFlyerSDKLibrary`, category **AppsFlyer | SDK 7**), generated from the AppsFlyer RPC schema 1.3.1.
+- **Asynchronous calls**: every call runs off the game thread and completes once, on the game thread. Calls that wait for the server do not hold up other calls.
+- **Unified Deep Linking**: `UAppsFlyerSDKCallbacks::OnDeepLinking` with `FAppsFlyerDeepLinkResult`, on cold and warm starts, on Android and iOS. Events that arrive before the first level are held for the first component.
+- **Settings start**: with a dev key in the project settings, the SDK starts with no code. With auto start on, `start` runs on each session-ready event. New settings: iOS-only dev key, Disable AppSetId collection.
+- **iOS**: dynamic `AppsFlyerLib` and `AppsFlyerRPC` xcframeworks embedded with their privacy manifests. Universal Links and URI schemes reach the SDK on cold and warm starts. Minimum iOS 15.0.
+- **Android**: the SDK comes from `https://art.af-sdk.io/android/maven/`, which the plugin adds to the Gradle build.
+
+**Breaking changes:**
+
+- `UAppsFlyerSDKBlueprint` is removed. Use `FAppsFlyerApi` or the SDK 7 Blueprint nodes. See the [migration guide](docs/Migration-Guide.md).
+- `OnAppOpenAttribution`, `OnAppOpenAttributionFailure` and `OnValidateAndLogInAppPurchaseComplete` are removed from `UAppsFlyerSDKCallbacks`.
+- `waitForATTUserAuthorizationWithTimeoutInterval` and `advertisingIdentifier` have no SDK 7 equivalent.
+- Unreal Engine 4 is no longer supported. Developed and tested on UE 5.7.
+
+**Known issues:**
+
+- Android SDK 7.0.4 and 7.1.0 send an event logged while the SDK is stopped once it is resumed (DELIVERY-139540).
+
 ### 6.18.0
 Release date **May 20, 2026**
 Release type: **Minor**
