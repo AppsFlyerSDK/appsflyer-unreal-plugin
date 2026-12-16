@@ -163,8 +163,8 @@ void ASdk7PlaygroundPlayerController::BeginPlay()
 		GLog->AddOutputDevice(LogCapture.Get());
 	}
 
-	// The level's AppsFlyerHUDActor adds the SDK 6 main menu on BeginPlay. Remove it on the next
-	// tick so it does not cover the playground.
+	// Set up the playground UI on the next tick, after the level's actors have run BeginPlay.
+	// RemoveAllWidgets clears anything they added, so nothing covers the playground.
 	GetWorldTimerManager().SetTimerForNextTick([this]()
 	{
 		UE_LOG(LogSdk7Playground, Display, TEXT("Playground ready. Pawn: %s, %s layout"),
