@@ -65,6 +65,7 @@ TOTAL_CHECKS=0
 PASSED_CHECKS=0
 FAILED_CHECKS=0
 WARNED_CHECKS=0
+LAUNCH_MODE=""
 ABORTED=false
 
 # ─── Colors ──────────────────────────────────────────────────────────────────
@@ -217,6 +218,11 @@ android_install() {
 android_launch() {
   log_info "Launching $PACKAGE_NAME..."
   adb logcat -c
+  if [[ -n "$LAUNCH_MODE" ]]; then
+    log_info "Launch mode: $LAUNCH_MODE (intent extra afQaMode)"
+    adb shell am start -n "${PACKAGE_NAME}/${ACTIVITY}" --es afQaMode "$LAUNCH_MODE"
+    return
+  fi
   adb shell am start -n "${PACKAGE_NAME}/${ACTIVITY}" 2>/dev/null || \
     adb shell monkey -p "$PACKAGE_NAME" -c android.intent.category.LAUNCHER 1 2>/dev/null
 }
@@ -427,8 +433,13 @@ ios_install() {
 ios_launch() {
   ios_ensure_udid
   log_info "Launching $PACKAGE_NAME..."
+  local mode_args=()
+  if [[ -n "$LAUNCH_MODE" ]]; then
+    log_info "Launch mode: $LAUNCH_MODE (launch argument -afQaMode)"
+    mode_args=(-afQaMode "$LAUNCH_MODE")
+  fi
   if ios_on_device; then
-    ios_device_launch || true
+    ios_device_launch ${mode_args[@]+"${mode_args[@]}"} || true
     return 0
   fi
   # Capture launch output so we can pin log filtering to this PID. simctl
@@ -436,7 +447,7 @@ ios_launch() {
   # error) leaves IOS_LAST_PID empty and the collector falls back to the
   # unfiltered window.
   local out
-  out=$(xcrun simctl launch "$IOS_UDID" "$PACKAGE_NAME" 2>&1 || true)
+  out=$(xcrun simctl launch "$IOS_UDID" "$PACKAGE_NAME" ${mode_args[@]+"${mode_args[@]}"} 2>&1 || true)
   echo "$out"
   IOS_LAST_PID=$(echo "$out" | awk -F': ' '/^'"$PACKAGE_NAME"': [0-9]+$/ {print $2}' | tail -1)
   [[ -n "$IOS_LAST_PID" ]] && log_debug "Launched PID: $IOS_LAST_PID"
@@ -818,6 +829,8 @@ run_phase() {
   requires_fresh=$(echo "$phase_json" | jq -r '.requires_fresh_install // false')
   scenario_ref=$(echo "$phase_json" | jq -r '.scenario_ref // "N/A"')
   wait_sec=$(echo "$phase_json" | jq -r '.wait_after_launch_sec // 25')
+  # Optional QA auto-run mode for this phase: an Android intent extra / iOS launch argument "afQaMode".
+  LAUNCH_MODE=$(echo "$phase_json" | jq -r '.launch_mode // empty')
   local wait_trigger_sec wait_poll_sec
   wait_trigger_sec=$(echo "$phase_json" | jq -r '.wait_after_trigger_sec // 60')
   wait_poll_sec=$(echo "$phase_json" | jq -r ".wait_after_trigger_poll_sec // ${DEFAULT_QA_POLL_SEC}")

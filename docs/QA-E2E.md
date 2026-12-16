@@ -31,6 +31,7 @@ QA mode does not show the ATT prompt.
 | `phase_4` | Custom event with a number and a nested map. | no |
 | `phase_5` | Identity: customer user id, currency and additional data. | yes |
 | `phase_6` | `stop` toggle. On Android, SDK logcat must show the stop cycle, and no request body may name `qa_suppressed`, also after `stop(false)`. | no |
+| `phase_7` | Manual deferred deep linking, launched with the QA mode `ddl_manual`: `disableAutomaticDeferredDeepLink` before `init`, no `onDeepLinking` in the 8 s after `start`, then `performDeferredDeepLinking` and `onDeepLinking` (`NOT_FOUND` for an organic install). On Android, SDK logcat must show the request held and then sent. | yes |
 
 ## Credentials and the QA switch
 
@@ -78,4 +79,5 @@ Add `--phase phase_2` to run one phase. Reports are written to `.af-e2e/reports/
 - **Android deep links.** The Demo's activity has an intent filter for the scheme `demo` with host `deeplink`.
 - **iOS HTTP checks.** iOS has no HTTP status lines to read, so the plan counts the `[AF_QA] … result: SUCCESS` lines of awaited events instead. The same applies on a simulator and on a device.
 - **Phase 6 can warn on Android.** This is a real SDK finding (DELIVERY-139540): Android SDK 7.0.4 and 7.1.0 sometimes send an event logged while stopped once `stop(false)` follows within a few milliseconds. The SDK creates the queue task late and reads the stopped flag only when the task runs. Until the SDK is fixed, `suppressed_event_not_sent` has `"fail_action": "warn"`: it is reported as a warning and does not fail the run. Set it back to `fail` once the fix ships. Run `phase_6` together with the phases before it: on its own it sees no SDK logcat, and the `sdk_stop_cycle_in_logcat` guard fails it on purpose instead of letting an empty log pass.
-- **Local config.** A local `Config/<Platform>/<Platform>Engine.ini` with a dev key also starts the plugin's auto-init. The QA run then logs `[AF_QA][init] error:` if a second `init` is refused, and phase 1 treats that line as a failure. CI has no local ini.
+- **Local config.** A local `Config/<Platform>/<Platform>Engine.ini` with a dev key also starts the plugin's auto-init. The QA run then logs `[AF_QA][init] error:` if a second `init` is refused, and phase 1 treats that line as a failure. The auto-init also runs `init` before the QA run can call `disableAutomaticDeferredDeepLink`, so `phase_7` fails. CI has no local ini; move it away before a local QA build.
+- **QA modes.** A phase can set `launch_mode`. The runner passes it as the intent extra `afQaMode` on Android (`am start --es afQaMode <mode>`) and as the launch argument `-afQaMode <mode>` on iOS. The Demo reads it in `AfQaConfig::LaunchMode()`.

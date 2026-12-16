@@ -27,6 +27,13 @@ namespace
 	bool GStartRequested = false;
 	int32 GSessionReadyCount = 0;
 
+	// Launch mode "ddl_manual" (E2E phase_7): automatic deferred deep linking off before init,
+	// then performDeferredDeepLinking after start.
+	const TCHAR* const DdlManualMode = TEXT("ddl_manual");
+	bool GDdlManual = false;
+	int32 GDeepLinkCallbacks = 0;
+	FString GLastDeepLinkStatus;
+
 	FString ErrorText(const FAppsFlyerResult& Result)
 	{
 		return Result.ErrorMessage.IsEmpty() ? (Result.ErrorCode.IsEmpty() ? FString(TEXT("failed")) : Result.ErrorCode)
@@ -83,6 +90,8 @@ namespace
 		const TCHAR* Status = Result.Status == EAppsFlyerDeepLinkStatus::Found ? TEXT("FOUND")
 			: Result.Status == EAppsFlyerDeepLinkStatus::Error ? TEXT("ERROR") : TEXT("NOT_FOUND");
 		const FString* Value = Result.DeepLink.Find(TEXT("deep_link_value"));
+		++GDeepLinkCallbacks;
+		GLastDeepLinkStatus = Status;
 		AfQaLog::Callback(TEXT("onDeepLinking"), FString::Printf(TEXT("received: status=%s, deep_link_value=%s%s"), Status,
 			Value ? **Value : TEXT(""), Result.Error.IsEmpty() ? TEXT("") : *FString::Printf(TEXT(", error=%s"), *Result.Error)));
 	}
@@ -95,6 +104,53 @@ namespace
 			AfQaLog::Line(TEXT("AUTO_APIS"), TEXT("--- Auto run complete ---"));
 			return false;
 		}), 1.5f);
+	}
+
+	// ---- manual deferred deep linking (launch mode ddl_manual) ------------------------------
+
+	// Ticks every 0.5 s until Done returns true or Seconds pass, then calls Then(bTimedOut).
+	void WaitFor(float Seconds, TFunction<bool()> Done, TFunction<void(bool)> Then)
+	{
+		const double Deadline = FPlatformTime::Seconds() + Seconds;
+		FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([Deadline, Done, Then](float) {
+			const bool bDone = Done();
+			if (bDone || FPlatformTime::Seconds() >= Deadline)
+			{
+				Then(!bDone);
+				return false;
+			}
+			return true;
+		}), 0.5f);
+	}
+
+	void RunManualDeferredDeepLink()
+	{
+		// Give an automatic lookup time to show up: with the automatic lookup on, the callback
+		// arrives within a few seconds of start.
+		WaitFor(8.f, []() { return false; }, [](bool) {
+			const int32 Before = GDeepLinkCallbacks;
+			AfQaLog::Line(TEXT("ddl"), FString::Printf(TEXT("callbacks before perform: %d"), Before));
+			FAppsFlyerApi::PerformDeferredDeepLinking([Before](const FAppsFlyerResult& Result) {
+				if (!Result.bSuccess)
+				{
+					LogError(TEXT("performDeferredDeepLinking"), Result);
+					ScheduleComplete();
+					return;
+				}
+				AfQaLog::Line(TEXT("performDeferredDeepLinking"), TEXT("result: SUCCESS"));
+				WaitFor(30.f, [Before]() { return GDeepLinkCallbacks > Before; }, [](bool bTimedOut) {
+					if (bTimedOut)
+					{
+						AfQaLog::Line(TEXT("ddl"), TEXT("no onDeepLinking after perform (timeout 30 s)"));
+					}
+					else
+					{
+						AfQaLog::Line(TEXT("ddl"), FString::Printf(TEXT("onDeepLinking after perform: status=%s"), *GLastDeepLinkStatus));
+					}
+					ScheduleComplete();
+				});
+			});
+		});
 	}
 
 	// ---- P2-10: worker lane probe ----------------------------------------------------------
@@ -452,6 +508,11 @@ namespace
 					LogError(TEXT("getAppsFlyerUID"), Uid);
 				}
 				AfQaLog::Line(TEXT("AUTO_APIS"), TEXT("--- Post-start auto APIs complete ---"));
+				if (GDdlManual)
+				{
+					RunManualDeferredDeepLink();
+					return;
+				}
 				RunStandardEvents();
 			});
 		});
@@ -562,7 +623,22 @@ namespace
 								LogError(TEXT("setConsentData"), ConsentResult);
 							}
 							AfQaLog::Line(TEXT("AUTO_APIS"), TEXT("--- Pre-start auto APIs complete ---"));
-							RunInit();
+							if (!GDdlManual)
+							{
+								RunInit();
+								return;
+							}
+							FAppsFlyerApi::DisableAutomaticDeferredDeepLink([](const FAppsFlyerResult& Disabled) {
+								if (Disabled.bSuccess)
+								{
+									AfQaLog::Line(TEXT("disableAutomaticDeferredDeepLink"), TEXT("result: SUCCESS"));
+								}
+								else
+								{
+									LogError(TEXT("disableAutomaticDeferredDeepLink"), Disabled);
+								}
+								RunInit();
+							});
 						});
 					});
 				});
@@ -598,6 +674,12 @@ void AfQaAutoRun::Start()
 	{
 		return;
 	}
+	const FString Mode = AfQaConfig::LaunchMode();
+	if (!Mode.IsEmpty())
+	{
+		AfQaLog::Line(TEXT("AUTO_APIS"), FString::Printf(TEXT("launch mode: %s"), *Mode));
+	}
+	GDdlManual = Mode == DdlManualMode;
 
 	FAppsFlyerApi::RegisterDeepLinkListener(&OnDeepLink, [](const FAppsFlyerResult& DeepLink) {
 		if (!DeepLink.bSuccess)

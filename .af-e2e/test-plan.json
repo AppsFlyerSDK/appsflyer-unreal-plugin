@@ -513,6 +513,113 @@
           "fail_action": "fail"
         }
       ]
+    },
+    {
+      "id": "phase_7",
+      "name": "Manual deferred deep linking",
+      "scenario_ref": "E2E-007",
+      "description": "Fresh install launched with the QA mode ddl_manual (Android intent extra / iOS launch argument afQaMode). The auto-run calls disableAutomaticDeferredDeepLink before init, starts the SDK, waits 8 s with no onDeepLinking, then calls performDeferredDeepLinking and waits for onDeepLinking (NOT_FOUND for an organic install). Covers the SDK 7.1.0 manual DDL API end to end. Android also checks that the SDK ran its DDL request.",
+      "requires_fresh_install": true,
+      "launch_mode": "ddl_manual",
+      "wait_after_launch_sec": 240,
+      "wait_after_trigger_sec": 5,
+      "checks": [
+        {
+          "id": "ddl_mode_set",
+          "description": "The app got launch mode ddl_manual",
+          "type": "log_contains",
+          "pattern": "[AF_QA][AUTO_APIS] launch mode: ddl_manual",
+          "fail_action": "fail"
+        },
+        {
+          "id": "ddl_disabled",
+          "description": "disableAutomaticDeferredDeepLink succeeds before init",
+          "type": "log_contains",
+          "pattern": "[AF_QA][disableAutomaticDeferredDeepLink] result: SUCCESS",
+          "fail_action": "fail"
+        },
+        {
+          "id": "ddl_sdk_started",
+          "description": "start succeeds",
+          "type": "log_contains",
+          "pattern": "[AF_QA][start] result: SUCCESS",
+          "fail_action": "fail"
+        },
+        {
+          "id": "ddl_no_automatic_lookup",
+          "description": "No onDeepLinking in the 8 s after start: the automatic lookup is off",
+          "type": "log_contains",
+          "pattern": "[AF_QA][ddl] callbacks before perform: 0",
+          "fail_action": "fail"
+        },
+        {
+          "id": "ddl_perform_ok",
+          "description": "performDeferredDeepLinking succeeds",
+          "type": "log_contains",
+          "pattern": "[AF_QA][performDeferredDeepLinking] result: SUCCESS",
+          "fail_action": "fail"
+        },
+        {
+          "id": "ddl_callback_after_perform",
+          "description": "onDeepLinking arrives after performDeferredDeepLinking",
+          "type": "log_contains",
+          "pattern": "[AF_QA][ddl] onDeepLinking after perform: status=",
+          "fail_action": "fail"
+        },
+        {
+          "id": "ddl_waits_for_perform",
+          "description": "The SDK holds the deferred deep-link request until performDeferredDeepLinking",
+          "type": "log_contains",
+          "pattern": "[DDL] The deferred deeplink request waits for performDeferredDeepLinking()",
+          "fail_action": "fail",
+          "platforms": [
+            "android"
+          ]
+        },
+        {
+          "id": "ddl_sent_on_perform",
+          "description": "performDeferredDeepLinking makes the SDK send the request",
+          "type": "log_contains",
+          "pattern": "[DDL] performDeferredDeepLinking() sends the deferred deeplink request",
+          "fail_action": "fail",
+          "platforms": [
+            "android"
+          ]
+        },
+        {
+          "id": "ddl_request_in_logcat",
+          "description": "The SDK ran its DDL request",
+          "type": "log_contains",
+          "pattern": "DLSDK-DdlSdk",
+          "fail_action": "fail",
+          "platforms": [
+            "android"
+          ]
+        },
+        {
+          "id": "ddl_auto_run_complete",
+          "description": "Auto-run reached its last step",
+          "type": "log_contains",
+          "pattern": "[AF_QA][AUTO_APIS] --- Auto run complete ---",
+          "fail_action": "fail"
+        },
+        {
+          "id": "ddl_no_fatal_errors",
+          "description": "No fatal errors or failed calls",
+          "type": "absent",
+          "patterns": [
+            "Fatal Exception",
+            "FATAL",
+            "[AF_QA][start] error:",
+            "[AF_QA][init] error:",
+            "[AF_QA][disableAutomaticDeferredDeepLink] error:",
+            "[AF_QA][performDeferredDeepLinking] error:",
+            "[AF_QA][ddl] no onDeepLinking",
+            "[AF_QA][CONFIG]"
+          ],
+          "fail_action": "fail"
+        }
+      ]
     }
   ],
   "report": {
