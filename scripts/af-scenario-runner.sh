@@ -983,6 +983,10 @@ run_phase() {
     result=$(validate_check "$phase_log_file" "$check")
     local check_status
     check_status=$(echo "$result" | jq -r '.status')
+    if [[ "$check_status" == "FAIL" && "$fail_action" == "warn" ]]; then
+      result=$(echo "$result" | jq '.status = "WARN"')
+      check_status="WARN"
+    fi
     local evidence
     evidence=$(echo "$result" | jq -r '.evidence')
 
