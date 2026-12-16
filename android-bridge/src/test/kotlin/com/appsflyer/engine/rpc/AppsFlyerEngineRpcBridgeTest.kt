@@ -125,14 +125,17 @@ class ExecuteRpcTest {
         assertEquals("start", next.getString("data"))
     }
 
+    /** Fast calls too: one can queue behind a slow call and hold the main thread. */
     @Test
-    fun blockingCallOnMainThreadIsRejected() {
+    fun everyCallOnMainThreadIsRejected() {
         bridge.isMainThread = { true }
-        bridge.dispatcher = { method, _ -> ok(method) }
+        var dispatched = false
+        bridge.dispatcher = { method, _ -> dispatched = true; ok(method) }
         val blocked = JSONObject(bridge.executeRpcBlocking(request("init")))
         assertEquals(503, blocked.getJSONObject("error").getInt("code"))
         val fast = JSONObject(bridge.executeRpcBlocking(request("logEvent", JSONObject().put("awaitResponse", false))))
-        assertTrue(fast.getBoolean("success"))
+        assertEquals(503, fast.getJSONObject("error").getInt("code"))
+        assertFalse(dispatched)
     }
 
     @Test
@@ -189,5 +192,95 @@ class RpcEventBufferTest {
         buffer.publish("a")
         assertEquals(emptyList<String>(), delivered)
         assertEquals(1, buffer.bufferedCount())
+    }
+
+    /** Main-thread work that is queued but has not run yet, as on the real looper. */
+    private class QueuedPoster : (Runnable) -> Unit {
+        private val queue = ArrayDeque<Runnable>()
+        override fun invoke(task: Runnable) {
+            queue.addLast(task)
+        }
+        fun runAll() {
+            while (queue.isNotEmpty()) queue.removeFirst().run()
+        }
+    }
+
+    /** Shutdown: an event queued before detach is not delivered after detach returns. */
+    @Test
+    fun detachTakesEffectBeforeQueuedEventsRun() {
+        val main = QueuedPoster()
+        val buffer = RpcEventBuffer(64, main)
+        val delivered = mutableListOf<String>()
+        buffer.attach { delivered += it }
+        main.runAll()
+        buffer.publish("a")
+        buffer.detach()
+        main.runAll()
+        assertEquals(emptyList<String>(), delivered)
+        assertEquals(1, buffer.bufferedCount())
+    }
+
+    @Test
+    fun detachRightAfterAttachDeliversNothing() {
+        val main = QueuedPoster()
+        val buffer = RpcEventBuffer(64, main)
+        buffer.publish("a")
+        val delivered = mutableListOf<String>()
+        buffer.attach { delivered += it }
+        buffer.detach()
+        main.runAll()
+        assertEquals(emptyList<String>(), delivered)
+        assertEquals(1, buffer.bufferedCount())
+    }
+
+    @Test
+    fun eventsQueuedAroundAttachKeepOrder() {
+        val main = QueuedPoster()
+        val buffer = RpcEventBuffer(64, main)
+        buffer.publish("a")
+        main.runAll()
+        buffer.publish("b")
+        val delivered = mutableListOf<String>()
+        buffer.attach { delivered += it }
+        buffer.publish("c")
+        main.runAll()
+        assertEquals(listOf("a", "b", "c"), delivered)
+        assertEquals(0, buffer.bufferedCount())
+    }
+}
+
+class ActivityTrackingTest {
+
+    private val bridge = AppsFlyerEngineRpcBridge
+
+    /** A recreated Activity gets onCreate before the old one gets onDestroy. */
+    @Test
+    fun destroyingOldActivityKeepsNewOne() {
+        val old = android.app.Activity()
+        val recreated = android.app.Activity()
+        try {
+            bridge.onActivityCreated(old)
+            bridge.onActivityCreated(recreated)
+            bridge.onActivityDestroyed(old)
+            assertTrue(ContextHolder.current() === recreated)
+        } finally {
+            bridge.onActivityDestroyed(old)
+            bridge.onActivityDestroyed(recreated)
+        }
+    }
+
+    @Test
+    fun destroyingCurrentActivityFallsBackToEarlierOne() {
+        val first = android.app.Activity()
+        val second = android.app.Activity()
+        try {
+            bridge.onActivityCreated(first)
+            bridge.onActivityCreated(second)
+            bridge.onActivityDestroyed(second)
+            assertTrue(ContextHolder.current() === first)
+        } finally {
+            bridge.onActivityDestroyed(first)
+            bridge.onActivityDestroyed(second)
+        }
     }
 }
