@@ -50,6 +50,12 @@ cleanup() {
 }
 trap cleanup EXIT
 
+# Keep the phone awake from the start: the package build takes about 15 minutes.
+if [[ "$PLATFORM" == "android" && "${RUN_SCENARIOS:-true}" != "false" ]]; then
+    adb shell svc power stayon usb
+    STAYON=true
+fi
+
 echo "Building the $PLATFORM QA package"
 if ! "$ROOT/scripts/ue-build-e2e.sh" "$PLATFORM" > "$RUN_DIR/ue-build-e2e.txt" 2>&1; then
     echo "error: the $PLATFORM package build failed; logs are on the runner in RUN_DIR" >&2
@@ -63,9 +69,17 @@ if [[ "${RUN_SCENARIOS:-true}" == "false" ]]; then
     exit 0
 fi
 
+# A locked phone does not run the app: wait up to 5 minutes for it to be unlocked.
 if [[ "$PLATFORM" == "android" ]]; then
-    adb shell svc power stayon usb
-    STAYON=true
+    for _ in $(seq 1 30); do
+        adb shell dumpsys window policy 2>/dev/null | grep -q 'showing=true' || break
+        echo "waiting for the Android phone to be unlocked"
+        sleep 10
+    done
+    if adb shell dumpsys window policy 2>/dev/null | grep -q 'showing=true'; then
+        echo "error: the Android phone is locked; unlock it and run again" >&2
+        exit 1
+    fi
 fi
 
 args=(--platform "$PLATFORM" --plan "$PLAN_FILE" --report-dir "$RUN_DIR")
