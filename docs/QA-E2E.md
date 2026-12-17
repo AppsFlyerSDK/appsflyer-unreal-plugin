@@ -73,6 +73,8 @@ XCODE_DEVICE=/Applications/Xcode_27.app ./scripts/af-scenario-runner.sh --platfo
 
 Add `--phase phase_2` to run one phase. Reports are written to `.af-e2e/reports/` (gitignored), with one log file per phase.
 
+For a quick check, use the smoke plan instead: `--plan .af-smoke/rc-test-plan.json`. It runs one fresh-install launch with the main checks of `phase_1`. Its reports go to `.af-smoke/reports/` (gitignored).
+
 ## Notes
 
 - **iOS deep-link phases.** These phases launch the app with `-deepLinkURL <url>`. The QA auto-run passes that URL to the SDK as an `openURL`, which is the same path as a real custom-scheme open.
