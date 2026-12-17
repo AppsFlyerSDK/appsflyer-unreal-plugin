@@ -52,7 +52,6 @@ object AppsFlyerEngineRpcBridge {
 
     private val handlerLock = Any()
     private var rpcHandler: AppsFlyerRpcHandler? = null
-    private val activityOwner = Any()
 
     private val mainHandler by lazy { Handler(Looper.getMainLooper()) }
 
@@ -73,12 +72,16 @@ object AppsFlyerEngineRpcBridge {
     @JvmStatic
     fun onActivityCreated(activity: Activity) {
         ContextHolder.setAppContext(activity)
-        ContextHolder.attachActivity(activityOwner, activity)
+        ContextHolder.attachActivity(activity)
     }
 
+    /**
+     * Forgets only this Activity. A recreated Activity can get onCreate before the old one gets
+     * onDestroy, so a call for the old one must not drop the new one.
+     */
     @JvmStatic
-    fun onActivityDestroyed() {
-        ContextHolder.detachActivity(activityOwner)
+    fun onActivityDestroyed(activity: Activity) {
+        ContextHolder.detachActivity(activity)
     }
 
     /** Warm start: hands a VIEW intent to the SDK so the deep-link listener fires. */
@@ -127,7 +130,11 @@ object AppsFlyerEngineRpcBridge {
         events.attach { eventJson -> nativeDeliverRpcEvent(eventJson) }
     }
 
-    /** The engine calls this before its core goes away; later events are buffered again. */
+    /**
+     * The engine calls this before its core goes away. Takes effect at once: no event is handed to
+     * the native sink after it returns, except one already being delivered on the main thread, which
+     * the engine's own sink must ignore. Later events are buffered again.
+     */
     @JvmStatic
     fun detachNativeEventSink() {
         events.detach()
@@ -137,10 +144,12 @@ object AppsFlyerEngineRpcBridge {
         val request = JSONObject(requestJson)
         val method = request.getString("method")
         val params = request.optJSONObject("params") ?: JSONObject()
-        val blocking = isBlockingRpc(method, params)
-        if (blocking && isMainThread()) {
-            return rpcError(503, "Blocking RPC not allowed on main thread")
+        // Every call waits on a future, and a fast call can still queue behind a slow one, so none may
+        // block the main thread. The engine calls from its RPC worker thread only.
+        if (isMainThread()) {
+            return rpcError(503, "RPC not allowed on main thread")
         }
+        val blocking = isBlockingRpc(method, params)
         val executor = if (blocking) blockingRpcExecutor else rpcExecutor
         val future = try {
             executor.submit(Callable { dispatcher(method, params) })
@@ -189,74 +198,82 @@ object AppsFlyerEngineRpcBridge {
 
 /**
  * Holds RPC events until a sink is attached, then delivers them in order.
- * Every state change runs through [post], so all of it happens on one thread (the main looper).
+ * The queue is touched only on the thread [post] runs on (the main looper). The sink is set and
+ * cleared at once from any thread, and read again before each event, so [detach] stops delivery
+ * without waiting for that thread.
  */
 internal class RpcEventBuffer(
     private val maxSize: Int,
     private val post: (Runnable) -> Unit,
 ) {
     private val buffer = ArrayDeque<String>()
+
+    @Volatile
     private var sink: ((String) -> Unit)? = null
 
-    fun attach(newSink: (String) -> Unit) = post(Runnable {
+    fun attach(newSink: (String) -> Unit) {
         sink = newSink
-        while (buffer.isNotEmpty()) {
-            newSink(buffer.removeFirst())
-        }
-    })
+        post(Runnable { drain() })
+    }
 
-    fun detach() = post(Runnable { sink = null })
+    fun detach() {
+        sink = null
+    }
 
     fun publish(eventJson: String) = post(Runnable {
-        val current = sink
-        if (current != null) {
-            current(eventJson)
-            return@Runnable
-        }
         if (buffer.size >= maxSize) {
             buffer.removeFirst()
             Log.w(TAG, "RPC event buffer full; dropped the oldest event")
         }
         buffer.addLast(eventJson)
+        drain()
     })
+
+    // Every event goes through the queue, so events buffered before attach go out before newer ones.
+    private fun drain() {
+        while (buffer.isNotEmpty()) {
+            val current = sink ?: return
+            current(buffer.removeFirst())
+        }
+    }
 
     internal fun bufferedCount(): Int = buffer.size
 }
 
-/** Activity or application context for [AppsFlyerRpcHandler]. */
-private object ContextHolder {
+/** Activity or application context for [AppsFlyerRpcHandler]. The latest live Activity wins. */
+internal object ContextHolder {
 
     private val lock = Any()
 
     @Volatile
     private var appContext: Context? = null
 
-    private val attachments = LinkedHashMap<Any, Activity>()
+    private val activities = ArrayList<Activity>()
 
     fun current(): Context = synchronized(lock) {
-        attachments.values.lastOrNull()
+        activities.lastOrNull()
             ?: appContext
             ?: throw IllegalStateException("AppsFlyer RPC: no context (attach an Activity first)")
     }
 
     fun hasContext(): Boolean = synchronized(lock) {
-        attachments.isNotEmpty() || appContext != null
+        activities.isNotEmpty() || appContext != null
     }
 
     fun setAppContext(context: Context) {
         appContext = context.applicationContext
     }
 
-    fun attachActivity(owner: Any, activity: Activity) {
+    fun attachActivity(activity: Activity) {
         synchronized(lock) {
-            attachments.remove(owner)
-            attachments[owner] = activity
+            activities.remove(activity)
+            activities.add(activity)
         }
     }
 
-    fun detachActivity(owner: Any) {
+    fun detachActivity(activity: Activity) {
         synchronized(lock) {
-            attachments.remove(owner)
+            activities.remove(activity)
         }
     }
 }

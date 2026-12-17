@@ -9,15 +9,15 @@ Release type: **Major**
 - **Full API**: all 80 SDK 7 methods as C++ (`FAppsFlyerApi`) and Blueprint nodes (`UAppsFlyerSDKLibrary`, category **AppsFlyer | SDK 7**), generated from the AppsFlyer RPC schema 1.3.1.
 - **Asynchronous calls**: every call runs off the game thread, in the order it was made, and completes once, on the game thread.
 - **Async Blueprint nodes**: `init`, `start`, `getAppsFlyerUID` and `validateAndLogInAppPurchase` also come as async nodes with On Success and On Failure pins.
-- **Unified Deep Linking**: `UAppsFlyerSDKCallbacks::OnDeepLinking` with `FAppsFlyerDeepLinkResult`, on cold and warm starts, on Android and iOS. Events that arrive before the first level are held for the first component.
-- **Settings start**: with a dev key in the project settings, the SDK starts with no code. With auto start on, `start` runs on each session-ready event. New settings: iOS-only dev key, Disable AppSetId collection, Disable automatic deferred deep link.
+- **Unified Deep Linking**: `registerDeepLinkListener`, parsed with `ParseDeepLinkResult` into `FAppsFlyerDeepLinkResult`, on cold and warm starts, on Android and iOS.
+- **App-owned setup**: the game registers its listeners, calls `init` and `start`, as in the other AppsFlyer SDK 7 plugins. See [Integration](docs/BasicIntegration.md).
 - **iOS**: dynamic `AppsFlyerLib` and `AppsFlyerRPC` xcframeworks embedded with their privacy manifests. Universal Links and URI schemes reach the SDK on cold and warm starts. Minimum iOS 15.0.
 - **Android**: the SDK comes from `https://art.af-sdk.io/android/maven/`, which the plugin adds to the Gradle build.
 
 **Breaking changes:**
 
 - `UAppsFlyerSDKBlueprint` is removed. Use `FAppsFlyerApi` or the SDK 7 Blueprint nodes. See the [migration guide](docs/Migration-Guide.md).
-- `OnAppOpenAttribution`, `OnAppOpenAttributionFailure` and `OnValidateAndLogInAppPurchaseComplete` are removed from `UAppsFlyerSDKCallbacks`.
+- **The plugin no longer starts the SDK.** The **Project Settings > Plugins > AppsFlyer SDK** page and the `UAppsFlyerSDKCallbacks` component are removed. A project that only set a dev key in 6.x reports nothing after the update until it adds the setup ([migration guide](docs/Migration-Guide.md#the-plugin-no-longer-starts-the-sdk)).
 - `waitForATTUserAuthorizationWithTimeoutInterval` and `advertisingIdentifier` have no SDK 7 equivalent.
 - Unreal Engine 4 is no longer supported. Developed and tested on UE 5.7.
 

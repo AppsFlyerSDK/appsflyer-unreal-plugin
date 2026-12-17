@@ -1,81 +1,17 @@
-// T2-UAT-01, 02, 03, 07 (delivery) and 08: the generated API and listener delivery against
-// the stub transport. Run: Session Frontend -> Automation -> AppsFlyer, or
+// T2-UAT-01, 02, 03, 07 (delivery) and 08: the generated API and delivery to listeners the app
+// registers itself, against the stub transport. Run: Session Frontend -> Automation -> AppsFlyer, or
 // -ExecCmds="Automation RunTests AppsFlyer".
 
 #include "CoreMinimal.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 
-#include "AppsFlyerSDKCallbacks.h"
+#include "AppsFlyerRpcHelpers.h"
 #include "Async/Async.h"
-#include "Engine/Engine.h"
-#include "Engine/World.h"
-#include "GameFramework/Actor.h"
-#include "GameFramework/WorldSettings.h"
 #include "Generated/AppsFlyerApi.h"
-#include "Tests/AppsFlyerTestEventSink.h"
 #include "Tests/AppsFlyerTestUtils.h"
-#include "UObject/StrongObjectPtr.h"
 
 #include <atomic>
-
-namespace
-{
-	// A game world with begun play, so UAppsFlyerSDKCallbacks components count as live.
-	class FAfTestGameWorld
-	{
-	public:
-		FAfTestGameWorld()
-		{
-			World = UWorld::CreateWorld(EWorldType::Game, false, TEXT("AppsFlyerTestWorld"));
-			FWorldContext& Context = GEngine->CreateNewWorldContext(EWorldType::Game);
-			Context.SetCurrentWorld(World);
-			World->InitializeActorsForPlay(FURL());
-			// No game mode here: start play the way AGameStateBase::HandleBeginPlay does.
-			World->GetWorldSettings()->NotifyBeginPlay();
-		}
-
-		~FAfTestGameWorld()
-		{
-			// EndPlay first, as a level change does: otherwise this world's components still
-			// count as live for the next test until garbage collection.
-			World->EndPlay(EEndPlayReason::Quit);
-			GEngine->DestroyWorldContext(World);
-			World->DestroyWorld(false);
-		}
-
-		// Spawns an actor with a callbacks component bound to `Sink`. BeginPlay runs on registration.
-		UAppsFlyerSDKCallbacks* SpawnCallbacks(UAppsFlyerTestEventSink* Sink)
-		{
-			AActor* Actor = World->SpawnActor<AActor>();
-			UAppsFlyerSDKCallbacks* Component = NewObject<UAppsFlyerSDKCallbacks>(Actor);
-			Component->OnConversionDataReceived.AddDynamic(Sink, &UAppsFlyerTestEventSink::OnConversion);
-			Component->OnConversionDataRequestFailure.AddDynamic(Sink, &UAppsFlyerTestEventSink::OnConversionFailure);
-			Component->OnDeepLinking.AddDynamic(Sink, &UAppsFlyerTestEventSink::OnDeepLink);
-			Component->RegisterComponent();
-			return Component;
-		}
-
-		// One frame: runs next-tick timers.
-		void Tick()
-		{
-			++GFrameCounter;  // the timer manager ticks once per frame
-			World->Tick(LEVELTICK_All, 0.016f);
-		}
-
-		UWorld* World = nullptr;
-	};
-
-	// Installs the router as the listener, as the Settings-driven start does.
-	void AfRegisterRouterListeners(FAppsFlyerStubTransport& Stub)
-	{
-		const int32 Before = Stub.GetRequests().Num();
-		FAppsFlyerApi::RegisterDeepLinkListener(&AppsFlyerCallbacksRouter::OnDeepLinking);
-		FAppsFlyerApi::RegisterConversionListener(&AppsFlyerCallbacksRouter::OnConversionDataSuccess,
-		                                          &AppsFlyerCallbacksRouter::OnConversionDataFail);
-		AppsFlyerTests::PumpUntil([&] { return Stub.GetRequests().Num() >= Before + 2; });
-	}
-}
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAppsFlyerApiRequestJsonTest, "AppsFlyer.Api.RequestJson", AppsFlyerTests::Flags)
 bool FAppsFlyerApiRequestJsonTest::RunTest(const FString&)
@@ -204,77 +140,65 @@ bool FAppsFlyerApiThenFinishedTest::RunTest(const FString&)
 	return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAppsFlyerCallbacksLiveComponentTest, "AppsFlyer.Callbacks.ConversionToLiveComponent", AppsFlyerTests::Flags)
-bool FAppsFlyerCallbacksLiveComponentTest::RunTest(const FString&)
+
+namespace
+{
+	// What an app-registered listener received, and whether every call ran on the game thread.
+	struct FAfListenerLog
+	{
+		TArray<FAppsFlyerCallbackPayload> Payloads;
+		bool bAllOnGameThread = true;
+
+		TFunction<void(const FAppsFlyerCallbackPayload&)> Listener()
+		{
+			return [this](const FAppsFlyerCallbackPayload& Payload) {
+				bAllOnGameThread &= IsInGameThread();
+				Payloads.Add(Payload);
+			};
+		}
+	};
+
+	void AfWaitForRequests(FAppsFlyerStubTransport& Stub, int32 Count)
+	{
+		AppsFlyerTests::PumpUntil([&] { return Stub.GetRequests().Num() >= Count; });
+	}
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAppsFlyerListenerConversionTest, "AppsFlyer.Listeners.ConversionDelivered", AppsFlyerTests::Flags)
+bool FAppsFlyerListenerConversionTest::RunTest(const FString&)
 {
 	const std::shared_ptr<FAppsFlyerStubTransport> Stub = AppsFlyerTests::Restart(AppsFlyerRpc::Platform::Android);
 	if (!TestNotNull(TEXT("stub transport"), Stub.get()))
 	{
 		return false;
 	}
-	AfRegisterRouterListeners(*Stub);
-
-	FAfTestGameWorld GameWorld;
-	TStrongObjectPtr<UAppsFlyerTestEventSink> Sink(NewObject<UAppsFlyerTestEventSink>());
-	UAppsFlyerSDKCallbacks* Component = GameWorld.SpawnCallbacks(Sink.Get());
-	TestTrue(TEXT("component has begun play"), Component->HasBegunPlay());
+	FAfListenerLog Success;
+	FAfListenerLog Failure;
+	FAppsFlyerApi::RegisterConversionListener(Success.Listener(), Failure.Listener());
+	AfWaitForRequests(*Stub, 1);
 
 	Stub->EmitEvent(TEXT("{\"event\":\"onConversionDataSuccess\",\"data\":{\"af_status\":\"Non-organic\",\"is_first_launch\":true}}"));
 	Stub->EmitEvent(TEXT("{\"event\":\"onConversionDataFail\",\"data\":{\"error\":\"timeout\"}}"));
 	TestTrue(TEXT("both delivered"),
-	         AppsFlyerTests::PumpUntil([&] { return Sink->Conversions.Num() == 1 && Sink->Failures.Num() == 1; }));
-	TestEqual(TEXT("nothing held"), AppsFlyerCallbacksRouter::NumPending(), 0);
-	TestTrue(TEXT("broadcast on the game thread"), Sink->bAllOnGameThread);
-	if (Sink->Conversions.Num() == 1)
+	         AppsFlyerTests::PumpUntil([&] { return Success.Payloads.Num() == 1 && Failure.Payloads.Num() == 1; }));
+	TestTrue(TEXT("on the game thread"), Success.bAllOnGameThread && Failure.bAllOnGameThread);
+	if (Success.Payloads.Num() == 1)
 	{
-		const TMap<FString, FString>& Data = Sink->Conversions[0].InstallData;
+		const TMap<FString, FString>& Data = Success.Payloads[0].Data;
 		TestEqual(TEXT("string member"), Data.FindRef(TEXT("af_status")), FString(TEXT("Non-organic")));
 		TestEqual(TEXT("bool member as JSON text"), Data.FindRef(TEXT("is_first_launch")), FString(TEXT("true")));
 	}
-	if (Sink->Failures.Num() == 1)
+	if (Failure.Payloads.Num() == 1)
 	{
-		TestEqual(TEXT("failure message"), Sink->Failures[0], FString(TEXT("timeout")));
+		TestEqual(TEXT("failure message"), Failure.Payloads[0].Data.FindRef(TEXT("error")), FString(TEXT("timeout")));
 	}
 
 	AppsFlyerTests::RestoreDefault();
 	return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAppsFlyerCallbacksHeldThenDeliveredTest, "AppsFlyer.Callbacks.HeldEventsGoToFirstComponent", AppsFlyerTests::Flags)
-bool FAppsFlyerCallbacksHeldThenDeliveredTest::RunTest(const FString&)
-{
-	const std::shared_ptr<FAppsFlyerStubTransport> Stub = AppsFlyerTests::Restart(AppsFlyerRpc::Platform::Ios);
-	if (!TestNotNull(TEXT("stub transport"), Stub.get()))
-	{
-		return false;
-	}
-	AfRegisterRouterListeners(*Stub);
-
-	// Cold start: conversion data arrives before any component is in play.
-	Stub->EmitEvent(TEXT("{\"event\":\"onConversionDataSuccess\",\"data\":{\"af_status\":\"Organic\"}}"));
-	AppsFlyerTests::PumpUntil([] { return AppsFlyerCallbacksRouter::NumPending() == 1; });
-	TestEqual(TEXT("held"), AppsFlyerCallbacksRouter::NumPending(), 1);
-
-	FAfTestGameWorld GameWorld;
-	TStrongObjectPtr<UAppsFlyerTestEventSink> Sink(NewObject<UAppsFlyerTestEventSink>());
-	GameWorld.SpawnCallbacks(Sink.Get());
-	TestEqual(TEXT("not delivered inside BeginPlay"), Sink->Conversions.Num(), 0);
-	GameWorld.Tick();
-	TestEqual(TEXT("delivered on the next tick"), Sink->Conversions.Num(), 1);
-	TestEqual(TEXT("and no longer held"), AppsFlyerCallbacksRouter::NumPending(), 0);
-
-	// A second component does not get it again.
-	TStrongObjectPtr<UAppsFlyerTestEventSink> Late(NewObject<UAppsFlyerTestEventSink>());
-	GameWorld.SpawnCallbacks(Late.Get());
-	GameWorld.Tick();
-	TestEqual(TEXT("not delivered twice"), Late->Conversions.Num(), 0);
-
-	AppsFlyerTests::RestoreDefault();
-	return true;
-}
-
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAppsFlyerCallbacksDeepLinkTest, "AppsFlyer.Callbacks.DeepLinkParsed", AppsFlyerTests::Flags)
-bool FAppsFlyerCallbacksDeepLinkTest::RunTest(const FString&)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAppsFlyerListenerDeepLinkTest, "AppsFlyer.Listeners.DeepLinkParsed", AppsFlyerTests::Flags)
+bool FAppsFlyerListenerDeepLinkTest::RunTest(const FString&)
 {
 	struct FCase
 	{
@@ -308,30 +232,29 @@ bool FAppsFlyerCallbacksDeepLinkTest::RunTest(const FString&)
 		{
 			return false;
 		}
-		AfRegisterRouterListeners(*Stub);
-
-		FAfTestGameWorld GameWorld;
-		TStrongObjectPtr<UAppsFlyerTestEventSink> Sink(NewObject<UAppsFlyerTestEventSink>());
-		GameWorld.SpawnCallbacks(Sink.Get());
+		FAfListenerLog Log;
+		FAppsFlyerApi::RegisterDeepLinkListener(Log.Listener());
+		AfWaitForRequests(*Stub, 1);
 
 		Stub->EmitEvent(Case.Event);
-		const bool bDelivered = AppsFlyerTests::PumpUntil([&] { return Sink->DeepLinks.Num() == 1; });
+		const bool bDelivered = AppsFlyerTests::PumpUntil([&] { return Log.Payloads.Num() == 1; });
 		TestTrue(FString::Printf(TEXT("%s: delivered"), Case.Name), bDelivered);
 		if (!bDelivered)
 		{
 			continue;
 		}
-		const FAppsFlyerDeepLinkResult& Result = Sink->DeepLinks[0];
+		const FAppsFlyerDeepLinkResult Result = UAppsFlyerRpcHelpers::ParseDeepLinkResult(Log.Payloads[0]);
 		TestEqual(FString::Printf(TEXT("%s: status"), Case.Name), static_cast<int32>(Result.Status),
 		          static_cast<int32>(Case.Status));
 		TestEqual(FString::Printf(TEXT("%s: deep_link_value"), Case.Name), Result.DeepLink.FindRef(TEXT("deep_link_value")),
 		          FString(Case.Value));
 		TestEqual(FString::Printf(TEXT("%s: error"), Case.Name), Result.Error, FString(Case.Error));
-		TestTrue(FString::Printf(TEXT("%s: on the game thread"), Case.Name), Sink->bAllOnGameThread);
+		TestTrue(FString::Printf(TEXT("%s: on the game thread"), Case.Name), Log.bAllOnGameThread);
 	}
 
 	AppsFlyerTests::RestoreDefault();
 	return true;
 }
+
 
 #endif // WITH_DEV_AUTOMATION_TESTS

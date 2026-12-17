@@ -40,7 +40,7 @@ To do so, please follow [this article](https://support.appsflyer.com/hc/en-us/ar
 | If you need… | Read |
 | --- | --- |
 | **Install the plugin** | [Installation](/docs/Installation.md) |
-| **Set the dev key and receive conversion data** | [Integration](/docs/BasicIntegration.md) |
+| **Start the SDK and receive conversion data** | [Integration](/docs/BasicIntegration.md) |
 | **Android setup** | [Android](/docs/Android.md) ([integration checklist](/docs/Android.md#integration-checklist)) |
 | **iOS setup**: App Tracking Transparency, Universal Links | [iOS](/docs/iOS.md) ([integration checklist](/docs/iOS.md#integration-checklist)) |
 | **Deep linking** (OneLink, Unified Deep Linking) | [Deep linking](/docs/deeplink.md) |

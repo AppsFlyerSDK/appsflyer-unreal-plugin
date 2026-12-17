@@ -15,7 +15,6 @@
 #include "RpcUnreal/AppsFlyerRpcUnreal.h"
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
-#include "Settings/AppsFlyerCallbacksRouter.h"
 
 namespace AppsFlyerTests
 {
@@ -26,7 +25,6 @@ namespace AppsFlyerTests
 	{
 		AppsFlyerRpcUnreal::Shutdown();
 		AppsFlyerRpcUnreal::Startup();
-		AppsFlyerCallbacksRouter::Reset();
 		std::shared_ptr<FAppsFlyerStubTransport> Stub = AppsFlyerRpcUnreal::GetStubTransport();
 		if (Stub)
 		{
@@ -40,7 +38,6 @@ namespace AppsFlyerTests
 	{
 		AppsFlyerRpcUnreal::Shutdown();
 		AppsFlyerRpcUnreal::Startup();
-		AppsFlyerCallbacksRouter::Reset();
 	}
 
 	inline TSharedPtr<FJsonObject> ParseObject(const FString& Json)

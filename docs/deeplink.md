@@ -18,7 +18,7 @@ Read the [OneLink deep linking guide](https://support.appsflyer.com/hc/en-us/art
 
 ## Receive the deep link
 
-**Blueprint or Settings start**: add the `AppsFlyerSDKCallbacks` component to an actor and bind **On Deep Linking** (see [Integration](BasicIntegration.md#receive-conversion-data-and-deep-links)). It receives an `FAppsFlyerDeepLinkResult`:
+Register a deep-link listener before `init` (Blueprint node **registerDeepLinkListener**), and parse its payload with `UAppsFlyerRpcHelpers::ParseDeepLinkResult` (Blueprint node **Parse Deep Link Result**). It returns an `FAppsFlyerDeepLinkResult`:
 
 | Field | |
 | --- | --- |
@@ -29,7 +29,7 @@ Read the [OneLink deep linking guide](https://support.appsflyer.com/hc/en-us/art
 
 The Android and iOS SDKs send different status spellings and shapes. The plugin turns both into this struct.
 
-**C++**: register the listener yourself, before `init`, and parse the payload:
+In C++:
 
 ```cpp
 #include "AppsFlyerRpcHelpers.h"
@@ -53,10 +53,8 @@ Related calls: `setDeepLinkTimeout`, `disableAutomaticDeferredDeepLink` with `pe
 
 By default the SDK looks up the deferred deep link right after the first launch. To run the lookup later, for example after onboarding or consent:
 
-1. Turn off the automatic lookup before `init`, on every launch:
-   - **Settings start**: turn on **Disable automatic deferred deep link** in **Project Settings > Plugins > AppsFlyer SDK**. The plugin calls `disableAutomaticDeferredDeepLink` before `init`.
-   - **Code start** (no dev key in the settings): call `disableAutomaticDeferredDeepLink` before `init`. A call after `init` has no effect.
-2. When the game is ready, call `performDeferredDeepLinking` (Blueprint node **performDeferredDeepLinking**). The result arrives in `OnDeepLinking`.
+1. Turn off the automatic lookup: call `disableAutomaticDeferredDeepLink` before `init`, on every launch. A call after `init` has no effect.
+2. When the game is ready, call `performDeferredDeepLinking` (Blueprint node **performDeferredDeepLinking**). The result arrives in your deep-link listener.
 
 ```cpp
 FAppsFlyerApi::PerformDeferredDeepLinking();

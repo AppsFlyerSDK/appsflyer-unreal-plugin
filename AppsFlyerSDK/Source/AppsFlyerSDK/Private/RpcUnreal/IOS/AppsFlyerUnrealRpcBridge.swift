@@ -2,8 +2,9 @@
 //
 // Ported from AppsFlyerCocosRpcBridge.swift and AppsFlyerCocosAttribution.swift (Cocos2d-x,
 // branch DELIVERY-135393-sdk7-rpc-phase3). Differences:
-// - the timeout is guarded by one lock, so a late reply can neither overwrite the timeout answer
-//   nor mark the SDK initialized after the caller gave up (the Cocos race);
+// - the timeout is guarded by one lock, so a late reply cannot overwrite the timeout answer
+//   (the Cocos race); a late successful `initialize` still releases held deep links, because
+//   the SDK is initialized whether or not the caller waited for it;
 // - no `init` -> `initialize` rename: the generated method table already sends wire names;
 // - events go to a handler that C++ installs; the core buffers nothing, so the handler is
 //   installed before the first call;
@@ -34,9 +35,12 @@ public final class AppsFlyerUnrealRpcBridge: NSObject {
         onMain {
             AppsFlyerRPCBridge.shared.executeJson(requestJson) { raw in
                 let normalized = RpcResponse.normalize(raw)
-                // Only a reply that arrives in time counts, and only then may initialize unlock links.
-                if call.finish(normalized), method == "initialize", RpcResponse.isSuccess(normalized) {
+                // The SDK is initialized even if the caller has timed out, so held links go out either way.
+                if method == "initialize", RpcResponse.isSuccess(normalized) {
                     DeepLinks.markInitialized()
+                }
+                if !call.finish(normalized) {
+                    NSLog("[AppsFlyer RPC] %@ answered after the %.0f s timeout", method ?? "?", rpcTimeoutSeconds)
                 }
             }
         }
