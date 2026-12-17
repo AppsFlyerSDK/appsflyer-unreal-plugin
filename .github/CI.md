@@ -1,11 +1,16 @@
 # CI for the SDK 7 plugin
 
-The workflows follow the layout of the Cocos2d-x plugin. They run on a self-hosted Mac runner with the label `af-unreal`.
+The workflows follow the layout of the Cocos2d-x plugin. Builds, tests and devices run on a self-hosted Mac runner with the label `af-unreal`. Jobs that only call the GitHub API run on `ubuntu-latest` (see [Which runner](#which-runner)).
 
 | Workflow | Starts on | Runs | Secrets |
 | --- | --- | --- | --- |
 | `lint-test-build.yml` | pull requests from this repository to `development`, `master`, `releases/**` and `dev/**` (not for changes to `*.md` and `docs/` only); manual; a call from another workflow (`skip_unit`, `skip_builds`) | version pins, headless C++ tests, Android JVM tests, schema/codegen parity, Unreal editor build and Automation tests | none |
 | `android-e2e.yml`, `ios-e2e.yml` | manual (**Actions > Android E2E / iOS E2E > Run workflow**); a call from another workflow | QA Demo package build, then the test plan on the connected device | `ENV_FILE` in the `e2e` environment |
+| `rc-release.yml` | manual | release branch, version bump, Lint, Test & Build, both E2E suites, GitHub prerelease, RC Smoke, release PR | `ENV_FILE` (through E2E), `CI_SLACK_WEBHOOK_URL` |
+| `rc-smoke.yml` | a call from `rc-release.yml`; manual (rerun) | the smoke plan on both devices against the prerelease tag, then the check `rc-smoke/github` | `ENV_FILE` (through E2E) |
+| `rc-smoke-gate.yml` | pull requests from `releases/**` to `master` | waits for `rc-smoke/github` on the PR head | none |
+| `promote-release.yml` | the label `pass QA ready for deploy` on a release PR | strips `-rcN` from every version pin and pushes the commit | `CI_SLACK_WEBHOOK_URL` |
+| `production-release.yml` | a merged release PR to `master`; manual | GitHub release `vX.Y.Z` on the merge commit | `CI_SLACK_WEBHOOK_URL` |
 
 E2E inputs:
 
@@ -20,8 +25,43 @@ The scripts behind the jobs:
 - `verify-version-consistency.sh`: every version pin matches `version/plugin-version.json`.
 - `run-core-tests.sh`, `verify-schema-codegen.sh` and `ci-unreal-tests.sh` for the checks.
 - `ci-e2e.sh`: builds the package, runs the plan and prints the summary through `ci-e2e-summary.sh`.
+- `update-plugin-versions.sh`: sets the plugin and native SDK versions in every pin, regenerates `AppsFlyerPluginMetadata.h`, and for a new iOS version downloads the xcframeworks and updates their checksums. `resolve-android-rpc-from-bom.sh` finds the bridge version a BOM pins.
+- `rc-promote-strip-rc.sh`: `X.Y.Z-rcN` to `X.Y.Z`, the RELEASENOTES heading included.
+- `render-github-release-notes.sh`: the RELEASENOTES section for a version, used as the GitHub release body.
+- `ci-slack-notify.sh`: one Slack message; does nothing when no webhook is set.
 
 Each of them also runs locally.
+
+## Release flow
+
+1. **Cut the RC.** In **Actions > RC Release > Run workflow**, run from `development` (or the branch named in `base_branch`), with the plugin version `X.Y.Z-rcN` and the native SDK versions. Leave `android_rpc_version` empty to take the bridge version the BOM pins.
+   - The workflow pushes `releases/X.x.x/X.Y.x/X.Y.Z-rcN` with the version bump commit.
+   - It runs Lint, Test & Build and both E2E suites on that branch.
+   - Each E2E and smoke job waits for approval by a reviewer of the `e2e` environment: four approvals per RC.
+   - `dry_run` (on by default) stops here: the branch stays, but there is no prerelease, smoke, PR or Slack message. `skip_e2e` is allowed only with `dry_run`.
+   - Without `dry_run`, it creates the GitHub prerelease `vX.Y.Z-rcN`, runs RC Smoke against that tag, opens the PR `Release X.Y.Z-rcN` to `master` and posts the results to Slack.
+2. **QA.** RC Smoke posts the check `rc-smoke/github` on the tag's commit, which is the PR head. When QA approves, add the label `pass QA ready for deploy` to the PR.
+3. **Promote.** `promote-release.yml` checks that `rc-smoke/github` passed on the PR head, strips `-rcN` and pushes the commit to the release branch. If someone pushed to the branch after the smoke, it stops: rerun RC Smoke first (**Actions > RC Smoke**, with the RC version and the release branch).
+4. **Release.** Merge the PR. `production-release.yml` creates the GitHub release `vX.Y.Z` on the merge commit, with the RELEASENOTES section as the body, and posts to Slack.
+
+Before cutting the RC, add a RELEASENOTES section for the version. If there is none, the bump adds an empty `### X.Y.Z-rcN` heading.
+
+**Differences from the Cocos2d-x flow:**
+- RC Smoke is a step of RC Release, not a `workflow_run` trigger. A `workflow_run` event does not carry the inputs of the run that triggered it, so the smoke could not learn the RC version or the `dry_run` flag.
+- The check `rc-smoke/github` is posted on the commit of the tag the smoke tested.
+
+**Limits that come from GitHub:**
+- **The workflows must be on `master`.** A manual start, and the triggers on pull requests to `master`, use the workflow files from the default branch.
+- **The workflow token starts no workflows.** Lint, Test & Build and RC Smoke Gate do not run on the PR that RC Release opens, nor on the promote commit. RC Release has already run both on the same code. RC Smoke Gate runs when a person pushes to the PR, or closes and reopens it.
+- **Do not make `rc-smoke/github` a required check.** The promote commit changes the PR head, and the check stays on the commit that was tested, so a required check would block the merge.
+
+## Which runner
+
+There is one self-hosted runner, so the jobs that wait on something run elsewhere:
+- **Self-hosted (`af-unreal`):** everything that builds or needs the devices: Lint, Test & Build, E2E, smoke, and the version bump and promote (codegen needs cmake, and a new iOS version needs the xcframework repack).
+- **`ubuntu-latest`:** jobs that only call the GitHub API: input checks, gates, release and PR creation, the check run, PR comments and Slack. RC Smoke Gate polls for up to 40 minutes. On the single self-hosted runner it would hold the runner, and the smoke it waits for could never start. These jobs get no `ENV_FILE` and do not touch the devices.
+
+If the organization does not allow GitHub-hosted runners, the API jobs can move to `af-unreal`, except RC Smoke Gate: drop it, because `promote-release.yml` checks `rc-smoke/github` itself.
 
 ## Security model
 
@@ -34,7 +74,11 @@ The repository is public, so anyone can read the CI logs, and anyone can open a 
   - `ci-e2e.sh` unsets it after the package build, so the test run never sees it.
 - **Device data stays on the runner.** E2E logs and reports contain device identifiers (GAID, AppsFlyer UID, serial number). They are written to `AF_E2E_ARCHIVE` on the runner and never uploaded. The CI log and the job summary show only pass/fail per check.
 - **No secrets are left on disk.** After each E2E job, whatever the result, `Content/AfQa/af-qa.env` and the built package (which contains the key) are deleted.
-- **The token is read-only.** Workflows get `contents: read`. Checkout does not keep the token in `.git/config` (`persist-credentials: false`). `actions/checkout` is pinned to a commit.
+- **The token is read-only.** Workflows get `contents: read`. Each job that writes asks for its own permission: `contents: write` to push the release branch or create a release, `pull-requests: write` for the PR and comments, and `checks: write` for `rc-smoke/github`.
+  - Checkout keeps git credentials only in the two jobs that push: the bump in RC Release and the promote. Elsewhere it uses `persist-credentials: false`.
+  - `actions/checkout` and `actions/github-script` are pinned to a commit. There are no other third-party actions: Slack goes through `curl`.
+- **The release jobs act only on this repository's branches.** Promote and production release skip pull requests from forks and act only on `releases/**` branches. Promote pushes only if the branch head is the commit the smoke tested.
+- **The Slack webhook is a secret.** `ci-slack-notify.sh` reads it from the environment and never prints it. Without it the step does nothing.
 - **Inputs are not pasted into scripts.** Workflow inputs reach the scripts as environment variables and are checked there.
 - **No artifact uploads.** Nothing from the runner is published.
 
@@ -73,6 +117,9 @@ A repository admin sets these once:
      APP_ID=<Apple App ID, digits>
      ```
    Do not add `ENV_FILE` as a repository secret: then any workflow could read it without approval.
+4. **PR creation by workflows.** In **Settings > Actions > General > Workflow permissions**, select "Allow GitHub Actions to create and approve pull requests". RC Release needs it to open the release PR.
+5. **The label.** Create the label `pass QA ready for deploy` (**Issues > Labels > New label**).
+6. **Slack.** In **Settings > Secrets and variables > Actions**, add the repository secret `CI_SLACK_WEBHOOK_URL`: an incoming webhook for the release channel.
 
 Use the dev key of a QA app, not of a production app.
 

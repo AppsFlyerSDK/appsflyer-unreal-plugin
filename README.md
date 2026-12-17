@@ -53,4 +53,4 @@ To do so, please follow [this article](https://support.appsflyer.com/hc/en-us/ar
 ## <a id="sample-app"> 🧪 Sample app
 
 - [Demo](https://github.com/AppsFlyerSDK/appsflyer-unreal-plugin/tree/master/UE_5.1_Demo/Demo): an SDK 7 playground with a tile for each API call, OneLink deep links and the ATT prompt
-- [QA auto-run and E2E runner](/docs/QA-E2E.md)
+- [QA auto-run and E2E runner](/.github/QA-E2E.md)

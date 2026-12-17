@@ -13,6 +13,10 @@ on:
   workflow_dispatch:
   workflow_call:
     inputs:
+      ref:
+        description: Branch to check out (empty = the ref that triggered the run)
+        type: string
+        default: ''
       skip_unit:
         type: boolean
         default: false
@@ -21,7 +25,7 @@ on:
         default: false
 
 concurrency:
-  group: ltb-unreal-${{ github.workflow }}-${{ github.ref }}
+  group: ltb-unreal-${{ github.workflow }}-${{ inputs.ref || github.ref }}
   cancel-in-progress: true
 
 # Read-only token; the jobs only check out code.
@@ -38,6 +42,7 @@ jobs:
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
+          ref: ${{ inputs.ref }}
           persist-credentials: false
       - run: ./scripts/verify-version-consistency.sh
 
@@ -49,6 +54,7 @@ jobs:
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
+          ref: ${{ inputs.ref }}
           persist-credentials: false
       - run: ./scripts/run-core-tests.sh
 
@@ -60,6 +66,7 @@ jobs:
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
+          ref: ${{ inputs.ref }}
           persist-credentials: false
       - working-directory: android-bridge
         run: |
@@ -74,6 +81,7 @@ jobs:
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
+          ref: ${{ inputs.ref }}
           persist-credentials: false
       - run: ./scripts/verify-schema-codegen.sh
 
@@ -85,6 +93,7 @@ jobs:
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
+          ref: ${{ inputs.ref }}
           persist-credentials: false
       - env:
           LOG_DIR: ${{ runner.temp }}/unreal

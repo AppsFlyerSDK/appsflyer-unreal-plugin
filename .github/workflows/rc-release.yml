@@ -1,0 +1,316 @@
+# =============================================================================
+# RC Release: cuts releases/X.x.x/X.Y.x/X.Y.Z-rcN from the base branch, bumps the plugin and
+# native SDK versions, runs Lint, Test & Build and both E2E suites on that branch, then (unless
+# dry_run) creates the GitHub prerelease vX.Y.Z-rcN, runs RC Smoke against that tag and opens
+# the release PR to master.
+# Next steps: QA adds the label "pass QA ready for deploy" (promote-release.yml), then a person
+# merges the PR (production-release.yml).
+#
+# Security (details in .github/CI.md):
+# - Manual start only. Inputs reach shell steps through env, never as ${{ }} inside scripts.
+# - The workflow token is read-only; each job asks only for what it needs.
+# - Only prepare-branch keeps git credentials (it pushes the release branch).
+# - E2E secrets come from the protected `e2e` environment, not from this workflow.
+# =============================================================================
+
+name: RC Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      base_branch:
+        description: Branch to cut the release from
+        required: true
+        type: string
+        default: development
+      plugin_version:
+        description: Plugin RC version (X.Y.Z-rcN)
+        required: true
+        type: string
+      ios_rpc_version:
+        description: iOS AppsFlyerRPC version (X.Y.Z)
+        required: true
+        type: string
+      ios_framework_version:
+        description: iOS AppsFlyerLib version (X.Y.Z)
+        required: true
+        type: string
+      android_sdk_bom_version:
+        description: Android af-android-sdk-bom version (X.Y.Z)
+        required: true
+        type: string
+      android_rpc_version:
+        description: Android af-android-plugin-bridge version (empty = the version the BOM pins)
+        required: false
+        type: string
+        default: ''
+      skip_unit:
+        description: Skip the unit test jobs of Lint, Test & Build
+        type: boolean
+        default: false
+      skip_builds:
+        description: Skip the Unreal build job of Lint, Test & Build
+        type: boolean
+        default: false
+      skip_e2e:
+        description: Skip both E2E suites (only with dry_run)
+        type: boolean
+        default: false
+      dry_run:
+        description: Rehearsal - no prerelease, no smoke, no PR, no Slack
+        type: boolean
+        default: true
+
+concurrency:
+  group: rc-release-${{ inputs.plugin_version }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  validate-release:
+    name: Validate inputs
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      release_branch: ${{ steps.compute.outputs.release_branch }}
+      tag_name: ${{ steps.compute.outputs.tag_name }}
+    steps:
+      - id: compute
+        env:
+          BASE_BRANCH: ${{ inputs.base_branch }}
+          PLUGIN_VERSION: ${{ inputs.plugin_version }}
+          IOS_RPC: ${{ inputs.ios_rpc_version }}
+          IOS_FW: ${{ inputs.ios_framework_version }}
+          AND_BOM: ${{ inputs.android_sdk_bom_version }}
+          AND_RPC: ${{ inputs.android_rpc_version }}
+          SKIP_E2E: ${{ inputs.skip_e2e }}
+          DRY_RUN: ${{ inputs.dry_run }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          sdk='^[0-9]+\.[0-9]+\.[0-9]+$'
+          [[ "$PLUGIN_VERSION" =~ ^([0-9]+)\.([0-9]+)\.[0-9]+-rc[0-9]+$ ]] || { echo "::error::plugin_version must be X.Y.Z-rcN"; exit 1; }
+          major="${BASH_REMATCH[1]}"; minor="${BASH_REMATCH[2]}"
+          for v in "$IOS_RPC" "$IOS_FW" "$AND_BOM"; do
+            [[ "$v" =~ $sdk ]] || { echo "::error::SDK versions must be X.Y.Z"; exit 1; }
+          done
+          [[ -z "$AND_RPC" || "$AND_RPC" =~ $sdk ]] || { echo "::error::android_rpc_version must be X.Y.Z or empty"; exit 1; }
+          [[ "$BASE_BRANCH" =~ ^[A-Za-z0-9._/-]+$ && "$BASE_BRANCH" != releases/* ]] || { echo "::error::bad base_branch"; exit 1; }
+          git ls-remote --exit-code --heads "https://github.com/$REPO.git" "refs/heads/$BASE_BRANCH" >/dev/null \
+            || { echo "::error::base_branch $BASE_BRANCH does not exist"; exit 1; }
+          if [[ "$SKIP_E2E" == "true" && "$DRY_RUN" != "true" ]]; then
+            echo "::error::skip_e2e is only allowed with dry_run"; exit 1
+          fi
+          tag="v${PLUGIN_VERSION}"
+          if [[ "$DRY_RUN" != "true" ]] && git ls-remote --exit-code --tags "https://github.com/$REPO.git" "refs/tags/$tag" >/dev/null; then
+            echo "::error::tag $tag already exists"; exit 1
+          fi
+          echo "release_branch=releases/${major}.x.x/${major}.${minor}.x/${PLUGIN_VERSION}" >> "$GITHUB_OUTPUT"
+          echo "tag_name=$tag" >> "$GITHUB_OUTPUT"
+
+  # Codegen (cmake) and the xcframework repack need the Mac runner.
+  prepare-branch:
+    name: RC-PREP - bump versions and push the release branch
+    needs: validate-release
+    runs-on: [self-hosted, macOS, af-unreal]
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    env:
+      BRANCH: ${{ needs.validate-release.outputs.release_branch }}
+      PLUGIN_VERSION: ${{ inputs.plugin_version }}
+      IOS_RPC: ${{ inputs.ios_rpc_version }}
+      IOS_FW: ${{ inputs.ios_framework_version }}
+      AND_BOM: ${{ inputs.android_sdk_bom_version }}
+      AND_RPC: ${{ inputs.android_rpc_version }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          ref: ${{ inputs.base_branch }}
+          fetch-depth: 0
+      - name: Create or reuse the release branch
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if git ls-remote --exit-code --heads origin "$BRANCH" >/dev/null; then
+            git fetch origin "$BRANCH"
+            git checkout -B "$BRANCH" "origin/$BRANCH"
+          else
+            git checkout -b "$BRANCH"
+          fi
+      - name: Bump plugin and native SDK versions
+        run: ./scripts/update-plugin-versions.sh "$PLUGIN_VERSION" "$IOS_RPC" "$IOS_FW" "$AND_BOM" "${AND_RPC:-none}"
+      - name: Commit and push
+        run: |
+          set -euo pipefail
+          # Tracked files only: the bump creates no new files, and nothing untracked gets in.
+          git add -u
+          git diff --cached --stat
+          git diff --cached --quiet || git commit -q -m "chore: bump to $PLUGIN_VERSION (RC prep, CI)"
+          git push origin "$BRANCH"
+
+  run-ci:
+    name: Lint, Test & Build
+    needs: [validate-release, prepare-branch]
+    uses: ./.github/workflows/lint-test-build.yml
+    with:
+      ref: ${{ needs.validate-release.outputs.release_branch }}
+      skip_unit: ${{ inputs.skip_unit }}
+      skip_builds: ${{ inputs.skip_builds }}
+
+  run-e2e-android:
+    name: Android E2E
+    needs: [validate-release, prepare-branch]
+    if: ${{ !inputs.skip_e2e }}
+    uses: ./.github/workflows/android-e2e.yml
+    with:
+      ref: ${{ needs.validate-release.outputs.release_branch }}
+
+  run-e2e-ios:
+    name: iOS E2E
+    needs: [validate-release, prepare-branch]
+    if: ${{ !inputs.skip_e2e }}
+    uses: ./.github/workflows/ios-e2e.yml
+    with:
+      ref: ${{ needs.validate-release.outputs.release_branch }}
+
+  pre-publish-gate:
+    name: Pre-publish gate
+    needs: [prepare-branch, run-ci, run-e2e-android, run-e2e-ios]
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - env:
+          PREP: ${{ needs.prepare-branch.result }}
+          CI: ${{ needs.run-ci.result }}
+          ANDROID: ${{ needs.run-e2e-android.result }}
+          IOS: ${{ needs.run-e2e-ios.result }}
+        run: |
+          set -euo pipefail
+          fail=0
+          [[ "$PREP" == success ]] || { echo "::error::prepare-branch: $PREP"; fail=1; }
+          [[ "$CI" == success ]] || { echo "::error::Lint, Test & Build: $CI"; fail=1; }
+          for pair in "android:$ANDROID" "ios:$IOS"; do
+            case "${pair#*:}" in
+              success|skipped) echo "${pair%%:*} E2E: ${pair#*:}" ;;
+              *) echo "::error::${pair%%:*} E2E: ${pair#*:}"; fail=1 ;;
+            esac
+          done
+          exit "$fail"
+
+  create-prerelease:
+    name: Create GitHub prerelease
+    needs: [validate-release, pre-publish-gate]
+    if: ${{ !inputs.dry_run && needs.pre-publish-gate.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          ref: ${{ needs.validate-release.outputs.release_branch }}
+          persist-credentials: false
+      - name: Render release notes
+        env:
+          PLUGIN_VERSION: ${{ inputs.plugin_version }}
+          TAG: ${{ needs.validate-release.outputs.tag_name }}
+        run: |
+          set -euo pipefail
+          {
+            ./scripts/render-github-release-notes.sh "$PLUGIN_VERSION"
+            printf '\n---\n\nUnreal RC `%s`. Wait for `rc-smoke/github`, then add the label **pass QA ready for deploy** to the release PR.\n' "$TAG"
+          } > "$RUNNER_TEMP/release-body.md"
+      - uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8
+        env:
+          TAG: ${{ needs.validate-release.outputs.tag_name }}
+          BRANCH: ${{ needs.validate-release.outputs.release_branch }}
+          BODY_FILE: ${{ runner.temp }}/release-body.md
+        with:
+          script: |
+            const fs = require('fs');
+            await github.rest.repos.createRelease({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              tag_name: process.env.TAG,
+              target_commitish: process.env.BRANCH,
+              name: process.env.TAG,
+              prerelease: true,
+              generate_release_notes: false,
+              body: fs.readFileSync(process.env.BODY_FILE, 'utf8').trim(),
+            });
+
+  rc-smoke:
+    name: RC Smoke
+    needs: [validate-release, create-prerelease]
+    uses: ./.github/workflows/rc-smoke.yml
+    permissions:
+      contents: read
+      checks: write
+    with:
+      rc_version: ${{ inputs.plugin_version }}
+      release_branch: ${{ needs.validate-release.outputs.release_branch }}
+
+  open-pr:
+    name: Open the release PR to master
+    needs: [validate-release, create-prerelease]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      pull-requests: write
+    steps:
+      - uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8
+        env:
+          BRANCH: ${{ needs.validate-release.outputs.release_branch }}
+          VERSION: ${{ inputs.plugin_version }}
+        with:
+          script: |
+            const { owner, repo } = context.repo;
+            const head = process.env.BRANCH;
+            const title = `Release ${process.env.VERSION}`;
+            const body = [
+              `RC \`${process.env.VERSION}\`, created by the RC Release workflow.`,
+              '',
+              'Checks: Lint, Test & Build, Android and iOS E2E, `rc-smoke/github`.',
+              '',
+              'When QA approves, add the label **pass QA ready for deploy**: it strips `-rcN`. Then merge to publish the release.',
+            ].join('\n');
+            const open = await github.rest.pulls.list({ owner, repo, head: `${owner}:${head}`, base: 'master', state: 'open' });
+            if (open.data.length) {
+              await github.rest.pulls.update({ owner, repo, pull_number: open.data[0].number, title, body });
+              core.info(`updated PR #${open.data[0].number}`);
+            } else {
+              const pr = await github.rest.pulls.create({ owner, repo, head, base: 'master', title, body });
+              core.info(`opened PR #${pr.data.number}`);
+            }
+
+  notify-team:
+    name: Notify Slack
+    needs: [validate-release, pre-publish-gate, run-ci, run-e2e-android, run-e2e-ios, create-prerelease, rc-smoke, open-pr]
+    if: ${{ always() && !inputs.dry_run }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts/ci-slack-notify.sh
+          sparse-checkout-cone-mode: false
+      - env:
+          SLACK_WEBHOOK_URL: ${{ secrets.CI_SLACK_WEBHOOK_URL }}
+          VERSION: ${{ inputs.plugin_version }}
+          CI: ${{ needs.run-ci.result }}
+          ANDROID: ${{ needs.run-e2e-android.result }}
+          IOS: ${{ needs.run-e2e-ios.result }}
+          GATE: ${{ needs.pre-publish-gate.result }}
+          PRERELEASE: ${{ needs.create-prerelease.result }}
+          SMOKE: ${{ needs.rc-smoke.result }}
+          PR: ${{ needs.open-pr.result }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          ./scripts/ci-slack-notify.sh "$(printf '*Unreal RC* `%s`\n• Lint, Test & Build: %s\n• Android E2E: %s\n• iOS E2E: %s\n• Gate: %s\n• Prerelease: %s\n• Smoke: %s\n• PR: %s\nRun: %s' \
+            "$VERSION" "$CI" "$ANDROID" "$IOS" "$GATE" "$PRERELEASE" "$SMOKE" "$PR" "$RUN_URL")"
