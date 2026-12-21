@@ -169,14 +169,20 @@ FAppsFlyerApi::RegisterDeepLinkListener([](const FAppsFlyerCallbackPayload& Payl
 // 2. Settings that the SDK reads at init or sends with the first request.
 FAppsFlyerApi::SetCustomerUserId(TEXT("user-42"));
 
-// 3. start on each session-ready, then init.
-FAppsFlyerApi::RegisterSessionReadyListener([](const FAppsFlyerCallbackPayload&) { FAppsFlyerApi::Start(); });
+// 3. init, then start on each session-ready. Register the listener after init: on iOS the SDK
+//    stops the app if it is registered before init has set the dev key and the Apple app ID.
 FAppsFlyerInitParams Init;
 Init.DevKey = TEXT("<your dev key>");
 #if PLATFORM_IOS
 Init.SetAppId(TEXT("123456789"));  // Apple app ID, digits only
 #endif
-FAppsFlyerApi::Init(Init);
+FAppsFlyerApi::Init(Init, [](const FAppsFlyerResult& Result) {
+	if (Result.bSuccess)
+	{
+		FAppsFlyerApi::RegisterSessionReadyListener([](const FAppsFlyerCallbackPayload&) { FAppsFlyerApi::Start(); });
+	}
+});
+// Then check IsSessionReady, in case the session was ready before the listener: see BasicIntegration.md.
 ```
 
 `init` also sends the plugin name and version to the SDK (`setPluginInfo`), once per launch. You do not call it.

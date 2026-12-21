@@ -21,8 +21,8 @@ The calls reach the SDK in the order you make them, so make them in this order:
 
 1. **Listeners**: conversion data and deep links, so no early event is missed.
 2. **Settings the SDK reads at init or sends with the first request**: for example `enableDebug`, `setCustomerUserId`, `setConsentData` or `enableTCFDataCollection`, `setCurrencyCode`, `disableAppSetId` (Android), `setDisableSKAdNetwork` (iOS), `disableAutomaticDeferredDeepLink`.
-3. **Session-ready listener**, which calls `start`.
-4. **`init`** with the dev key, and the Apple app ID on iOS.
+3. **`init`** with the dev key, and the Apple app ID on iOS.
+4. **Session-ready listener**, which calls `start`. Register it from the `init` completion: on iOS the SDK stops the app if this listener is registered before `init` has set the dev key and the Apple app ID. Then check `isSessionReady`, in case the session became ready before the listener was in place.
 
 ```cpp
 #include "AppsFlyerRpcHelpers.h"
@@ -51,22 +51,34 @@ void UMyGameInstance::Init()
 	FAppsFlyerApi::EnableDebug(true);
 #endif
 
-	// 3. start on each session-ready: after init, and on each return to the foreground.
-	FAppsFlyerApi::RegisterSessionReadyListener([](const FAppsFlyerCallbackPayload&) {
-		FAppsFlyerApi::Start();
-	});
-
-	// 4. init.
+	// 3. init.
 	FAppsFlyerInitParams Params;
 	Params.DevKey = TEXT("<your dev key>");
 #if PLATFORM_IOS
 	Params.SetAppId(TEXT("123456789"));  // Apple app ID, digits only
 #endif
-	FAppsFlyerApi::Init(Params);
+	FAppsFlyerApi::Init(Params, [](const FAppsFlyerResult& Result) {
+		if (!Result.bSuccess)
+		{
+			return;
+		}
+		// 4. start on each session-ready: after init, and on each return to the foreground.
+		FAppsFlyerApi::RegisterSessionReadyListener(
+			[](const FAppsFlyerCallbackPayload&) { FAppsFlyerApi::Start(); },
+			[](const FAppsFlyerResult&) {
+				// The session may have become ready before the listener was in place.
+				FAppsFlyerApi::IsSessionReady([](const FAppsFlyerBoolResult& Ready) {
+					if (Ready.bSuccess && Ready.Value)
+					{
+						FAppsFlyerApi::Start();
+					}
+				});
+			});
+	});
 }
 ```
 
-In Blueprint, use the same nodes from **AppsFlyer | SDK 7**: **registerConversionListener**, **registerDeepLinkListener** (read the payload with **Parse Deep Link Result**), **registerSessionReadyListener** with **start** in its event, then **init** or **init (async)**.
+In Blueprint, use the same nodes from **AppsFlyer | SDK 7**: **registerConversionListener**, **registerDeepLinkListener** (read the payload with **Parse Deep Link Result**), then **init (async)**, and from its **On Success** pin **registerSessionReadyListener** with **start** in its event.
 
 Listener callbacks run on the game thread. They may fire before the first level has loaded, so keep what you need in the Game Instance or a subsystem rather than in a level actor.
 
