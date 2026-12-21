@@ -18,4 +18,6 @@ public:
 
 private:
 	void SpawnTiles();
+	/** Darkens the level's checker floor so the white tile labels and the tile colors stand out. */
+	void DarkenFloor();
 };

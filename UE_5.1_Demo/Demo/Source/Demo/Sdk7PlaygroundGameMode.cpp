@@ -4,9 +4,13 @@
 #include "Sdk7PlaygroundCharacter.h"
 #include "Sdk7PlaygroundPlayerController.h"
 
+#include "Components/StaticMeshComponent.h"
+#include "Engine/StaticMesh.h"
+#include "Engine/StaticMeshActor.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
 #include "GameFramework/PlayerStart.h"
+#include "Materials/MaterialInstanceDynamic.h"
 
 ASdk7PlaygroundGameMode::ASdk7PlaygroundGameMode()
 {
@@ -16,6 +20,7 @@ ASdk7PlaygroundGameMode::ASdk7PlaygroundGameMode()
 
 void ASdk7PlaygroundGameMode::StartPlay()
 {
+	DarkenFloor();
 	SpawnTiles();
 	Super::StartPlay();
 }
@@ -62,4 +67,31 @@ void ASdk7PlaygroundGameMode::SpawnTiles()
 		}
 	}
 	UE_LOG(LogSdk7Playground, Display, TEXT("Spawned %d of %d tiles. Player start %s, floor Z %.0f"), Spawned, Count, *Origin.ToString(), FloorZ);
+}
+
+void ASdk7PlaygroundGameMode::DarkenFloor()
+{
+	UWorld* World = GetWorld();
+	if (!World)
+	{
+		return;
+	}
+
+	// The level's floor uses the engine checker material (MI_ProcGrid), light grey by default:
+	// white labels on it are hard to read. Same grid, dark slate colors.
+	for (TActorIterator<AStaticMeshActor> It(World); It; ++It)
+	{
+		UStaticMeshComponent* Mesh = It->GetStaticMeshComponent();
+		const UStaticMesh* StaticMesh = Mesh ? Mesh->GetStaticMesh() : nullptr;
+		if (!StaticMesh || StaticMesh->GetName() != TEXT("SM_Template_Map_Floor"))
+		{
+			continue;
+		}
+		if (UMaterialInstanceDynamic* Material = Mesh->CreateDynamicMaterialInstance(0))
+		{
+			Material->SetVectorParameterValue(TEXT("Checker Colour 1"), FLinearColor(0.030f, 0.034f, 0.042f));
+			Material->SetVectorParameterValue(TEXT("Checker Colour 2"), FLinearColor(0.042f, 0.047f, 0.058f));
+			Material->SetVectorParameterValue(TEXT("Line Colour"), FLinearColor(0.085f, 0.095f, 0.115f));
+		}
+	}
 }
