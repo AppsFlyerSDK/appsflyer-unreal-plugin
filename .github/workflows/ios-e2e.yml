@@ -55,9 +55,6 @@ on:
       target:
         type: string
         default: mac
-    secrets:
-      ENV_FILE:
-        required: false
 
 permissions:
   contents: read
