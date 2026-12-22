@@ -23,8 +23,8 @@ On the game thread, once per launch, after engine init (for example in your game
 
 1. **`registerConversionListener`** and **`registerDeepLinkListener`**, so no callback is missed.
 2. Settings that must reach the first request: `setCustomerUserId`, `setConsentData` or `enableTCFDataCollection`, `setAdditionalData`, ...
-3. **`registerSessionReadyListener`**, and **`start`** in its callback, after consent or the ATT prompt if you need them.
-4. **`init`** with the dev key (and the Apple app ID on iOS).
+3. **`init`** with the dev key (and the Apple app ID on iOS).
+4. From the `init` completion, **`registerSessionReadyListener`**, and **`start`** in its callback, after consent or the ATT prompt if you need them. Then check **`isSessionReady`**, in case the session became ready before the listener was in place. On iOS the SDK stops the app if this listener is registered before `init` has set the dev key and the Apple app ID.
 
 [API: Start the SDK](API.md#start-the-sdk) has the code.
 
@@ -65,7 +65,7 @@ When the engine exits, a running call finishes. Calls still waiting, and calls m
 
 ## 6. Limitations
 
-- Android SDK 7.0.4 and 7.1.0 send an event logged while the SDK is stopped (`stop(true)`) once it is resumed (DELIVERY-139540, needs an Android SDK fix).
+- Android SDK 7.0.4 and 7.1.0 send an event logged while the SDK is stopped (`stop(true)`) once it is resumed. This needs a fix in the Android SDK.
 - A call made right after a call that waits for the server completes only after the server answers ([Threads and order](#2-threads-and-order)).
 - Developed and tested on Unreal Engine 5.7. Other 5.x versions are not verified yet.
 

@@ -169,14 +169,20 @@ FAppsFlyerApi::RegisterDeepLinkListener([](const FAppsFlyerCallbackPayload& Payl
 // 2. Settings that the SDK reads at init or sends with the first request.
 FAppsFlyerApi::SetCustomerUserId(TEXT("user-42"));
 
-// 3. start on each session-ready, then init.
-FAppsFlyerApi::RegisterSessionReadyListener([](const FAppsFlyerCallbackPayload&) { FAppsFlyerApi::Start(); });
+// 3. init, then start on each session-ready. Register the listener after init: on iOS the SDK
+//    stops the app if it is registered before init has set the dev key and the Apple app ID.
 FAppsFlyerInitParams Init;
 Init.DevKey = TEXT("<your dev key>");
 #if PLATFORM_IOS
 Init.SetAppId(TEXT("123456789"));  // Apple app ID, digits only
 #endif
-FAppsFlyerApi::Init(Init);
+FAppsFlyerApi::Init(Init, [](const FAppsFlyerResult& Result) {
+	if (Result.bSuccess)
+	{
+		FAppsFlyerApi::RegisterSessionReadyListener([](const FAppsFlyerCallbackPayload&) { FAppsFlyerApi::Start(); });
+	}
+});
+// Then check IsSessionReady, in case the session was ready before the listener: see BasicIntegration.md.
 ```
 
 `init` also sends the plugin name and version to the SDK (`setPluginInfo`), once per launch. You do not call it.
@@ -195,7 +201,7 @@ On iOS, to show the App Tracking Transparency prompt before the first request, c
 
 Callbacks run on the game thread. `FAppsFlyerCallbackPayload` holds the payload three ways: `DataJson` (all of it), `Data` (top-level members as strings, other values as JSON text) and, in C++, `Object` (`TSharedPtr<FJsonObject>`).
 
-Register listeners before `init`, so no callback is missed. Registering again replaces the earlier callbacks. If the registration fails, the earlier ones are restored. An `unregister…` call removes the callbacks as soon as it is made, before the native SDK answers. Events already on their way to the game thread are dropped too. On iOS, `unregisterConversionListener` and `unregisterDeepLinkListener` only remove the plugin's callbacks, since the iOS SDK has no unsubscribe.
+Register the conversion and deep-link listeners before `init`, so no callback is missed. Register the session-ready listener after `init` has completed: on iOS the SDK stops the app if it is registered before `init` has set the dev key and the Apple app ID. Registering again replaces the earlier callbacks. If the registration fails, the earlier ones are restored. An `unregister…` call removes the callbacks as soon as it is made, before the native SDK answers. Events already on their way to the game thread are dropped too. On iOS, `unregisterConversionListener` and `unregisterDeepLinkListener` only remove the plugin's callbacks, since the iOS SDK has no unsubscribe.
 
 ## In-app events
 
@@ -271,7 +277,7 @@ Additional.CustomData = {{TEXT("level"), TEXT("12")}};
 FAppsFlyerApi::SetAdditionalData(Additional);
 ```
 
-To send the customer user ID with the install, set it before `start`: turn off **Automatically start the AppsFlyer SDK** and start the SDK yourself.
+To send the customer user ID with the install, call `setCustomerUserId` before `start`.
 
 ## Consent and privacy
 
@@ -301,7 +307,7 @@ Read [uninstall measurement](https://support.appsflyer.com/hc/en-us/articles/210
 
 `Stop(true)` stops all SDK activity and network requests. `Stop(false)` resumes it. `IsStopped()` reads the state.
 
-> Known issue (DELIVERY-139540): Android SDK 7.0.4 and 7.1.0 send an event logged while stopped once the SDK is resumed. This needs a fix in the Android SDK.
+> Known issue: Android SDK 7.0.4 and 7.1.0 send an event logged while stopped once the SDK is resumed. This needs a fix in the Android SDK.
 
 ## Android-only methods
 

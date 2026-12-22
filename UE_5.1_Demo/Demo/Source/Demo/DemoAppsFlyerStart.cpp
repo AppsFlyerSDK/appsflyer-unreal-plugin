@@ -1,8 +1,10 @@
 // The Demo's SDK setup, in the order a game should use:
 //   1. deep-link and conversion listeners, so no early event is missed;
 //   2. settings that the SDK reads at init (debug, TCF);
-//   3. session-ready listener, then init;
-//   4. on every session-ready (after init, and on each return to the foreground):
+//   3. init;
+//   4. session-ready listener, from init's completion: the iOS SDK stops the app if it is
+//      registered before init has set the dev key and the Apple app ID;
+//   5. on every session-ready (after init, and on each return to the foreground):
 //        iOS:     ATT prompt -> answer -> start
 //        Android: start
 // The prompt shows once per install; later requests return the saved answer at once.
@@ -194,9 +196,6 @@ void DemoAppsFlyerStart::Register()
 	                                          LogFailure(TEXT("registerConversionListener")));
 	FAppsFlyerApi::EnableDebug(true, LogFailure(TEXT("enableDebug")));
 	FAppsFlyerApi::EnableTCFDataCollection(true, LogFailure(TEXT("enableTCFDataCollection")));
-	FAppsFlyerApi::RegisterSessionReadyListener(
-		[](const FAppsFlyerCallbackPayload&) { OnSessionReady(); },
-		LogFailure(TEXT("registerSessionReadyListener")));
 
 	FAppsFlyerInitParams Params;
 	Params.DevKey = Config.DevKey;
@@ -204,14 +203,29 @@ void DemoAppsFlyerStart::Register()
 	Params.SetAppId(Config.AppleAppId);
 #endif
 	FAppsFlyerApi::Init(Params, [](const FAppsFlyerResult& Result) {
-		if (Result.bSuccess)
-		{
-			UE_LOG(LogSdk7Playground, Display, TEXT("[AF_ATT] init succeeded"));
-		}
-		else
+		if (!Result.bSuccess)
 		{
 			UE_LOG(LogSdk7Playground, Error, TEXT("[AF_ATT] init failed: %s %s"), *Result.ErrorCode, *Result.ErrorMessage);
+			return;
 		}
+		UE_LOG(LogSdk7Playground, Display, TEXT("[AF_ATT] init succeeded"));
+		FAppsFlyerApi::RegisterSessionReadyListener(
+			[](const FAppsFlyerCallbackPayload&) { OnSessionReady(); },
+			[](const FAppsFlyerResult& Registered) {
+				if (!Registered.bSuccess)
+				{
+					UE_LOG(LogSdk7Playground, Error, TEXT("[AF_ATT] registerSessionReadyListener failed: %s %s"),
+						*Registered.ErrorCode, *Registered.ErrorMessage);
+					return;
+				}
+				// The session may have become ready before the listener was in place.
+				FAppsFlyerApi::IsSessionReady([](const FAppsFlyerBoolResult& Ready) {
+					if (Ready.bSuccess && Ready.Value)
+					{
+						OnSessionReady();
+					}
+				});
+			});
 	});
 }
 

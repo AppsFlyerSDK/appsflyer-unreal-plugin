@@ -86,4 +86,4 @@ See [API: Android-only methods](API.md#android-only-methods). On iOS they comple
 | No conversion data | Register the conversion listener before `init`, and register it once: registering again replaces the earlier callbacks |
 | A call completes with `unsupported_platform` | The method is iOS-only ([API](API.md#ios-only-methods)) |
 | No deep link on a warm start | Check that the intent filter is on the game activity and that App Links verification passed (`adb shell pm get-app-links <package>`) |
-| An event logged during `stop(true)` is sent after `stop(false)` | Known Android SDK issue (DELIVERY-139540), not fixed yet |
+| An event logged during `stop(true)` is sent after `stop(false)` | Known Android SDK issue, not fixed yet |

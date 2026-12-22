@@ -86,3 +86,4 @@ tests/rpc-core/build/
 .env
 UE_5.1_Demo/Demo/Content/AfQa/
 .af-e2e/reports/
+.af-smoke/reports/

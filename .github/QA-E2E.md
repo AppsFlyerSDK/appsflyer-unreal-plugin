@@ -66,12 +66,20 @@ cp .af-e2e/env.example .env        # fill in DEV_KEY and APP_ID
 ./scripts/ue-build-e2e.sh android
 ./scripts/af-scenario-runner.sh --platform android --plan .af-e2e/test-plan.json
 
+# Android build and run on a fresh headless emulator, as CI does (ANDROID_TARGET=device for a phone)
+RUN_DIR=/tmp/af-e2e-android ./scripts/ci-e2e.sh android
+
+# iOS build run natively on this Apple silicon Mac, no iPhone (needs Full Disk Access for the terminal)
+RUN_DIR=/tmp/af-e2e-ios ./scripts/ci-e2e.sh ios
+
 # iOS on a physical iPhone (unlocked, trusted)
 ./scripts/ue-build-e2e.sh ios
 XCODE_DEVICE=/Applications/Xcode_27.app ./scripts/af-scenario-runner.sh --platform ios --ios-device auto --plan .af-e2e/test-plan.json
 ```
 
 Add `--phase phase_2` to run one phase. Reports are written to `.af-e2e/reports/` (gitignored), with one log file per phase.
+
+For a quick check, use the smoke plan instead: `--plan .af-smoke/rc-test-plan.json`. It runs one fresh-install launch with the main checks of `phase_1`. Its reports go to `.af-smoke/reports/` (gitignored).
 
 ## Notes
 
