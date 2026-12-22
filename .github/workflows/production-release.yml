@@ -1,0 +1,128 @@
+# =============================================================================
+# Production Release: when a release PR (releases/** -> master) is merged, creates the GitHub
+# release vX.Y.Z on the merge commit, with the RELEASENOTES section as its body, then Slack.
+# Manual start: publishes the version in version/plugin-version.json of the chosen branch.
+# =============================================================================
+
+name: Production Release
+
+on:
+  pull_request:
+    types: [closed]
+    branches: [master]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version X.Y.Z (must match version/plugin-version.json on this branch)
+        required: true
+        type: string
+      dry_run:
+        description: Validate only, create no release
+        type: boolean
+        default: false
+
+concurrency:
+  group: production-release
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  validate-release:
+    name: Validate
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.pull_request.merged == true &&
+       startsWith(github.event.pull_request.head.ref, 'releases/') &&
+       github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      version: ${{ steps.ver.outputs.version }}
+      tag_name: ${{ steps.ver.outputs.tag_name }}
+      sha: ${{ steps.ver.outputs.sha }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          ref: ${{ github.event_name == 'workflow_dispatch' && github.sha || github.event.pull_request.merge_commit_sha }}
+          persist-credentials: false
+      - id: ver
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          v="$(jq -r .pluginVersion version/plugin-version.json)"
+          [[ "$v" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::production version must be X.Y.Z (plugin-version.json has $v)"; exit 1; }
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch && "$INPUT_VERSION" != "$v" ]]; then
+            echo "::error::version input does not match plugin-version.json ($v)"; exit 1
+          fi
+          ./scripts/verify-version-consistency.sh
+          if git ls-remote --exit-code --tags "https://github.com/$REPO.git" "refs/tags/v$v" >/dev/null; then
+            echo "::error::tag v$v already exists"; exit 1
+          fi
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+          echo "tag_name=v$v" >> "$GITHUB_OUTPUT"
+          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+  create-release:
+    name: Create GitHub release
+    needs: validate-release
+    if: ${{ github.event_name != 'workflow_dispatch' || !inputs.dry_run }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          ref: ${{ needs.validate-release.outputs.sha }}
+          persist-credentials: false
+      - name: Render release notes
+        env:
+          VERSION: ${{ needs.validate-release.outputs.version }}
+        run: ./scripts/render-github-release-notes.sh "$VERSION" > "$RUNNER_TEMP/release-body.md"
+      - uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8
+        env:
+          TAG: ${{ needs.validate-release.outputs.tag_name }}
+          SHA: ${{ needs.validate-release.outputs.sha }}
+          BODY_FILE: ${{ runner.temp }}/release-body.md
+        with:
+          script: |
+            const fs = require('fs');
+            await github.rest.repos.createRelease({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              tag_name: process.env.TAG,
+              target_commitish: process.env.SHA,
+              name: process.env.TAG,
+              prerelease: false,
+              generate_release_notes: false,
+              body: fs.readFileSync(process.env.BODY_FILE, 'utf8').trim(),
+            });
+      - name: Slack
+        env:
+          SLACK_WEBHOOK_URL: ${{ secrets.CI_SLACK_WEBHOOK_URL }}
+          VERSION: ${{ needs.validate-release.outputs.version }}
+          URL: ${{ github.server_url }}/${{ github.repository }}/releases/tag/${{ needs.validate-release.outputs.tag_name }}
+        run: |
+          ./scripts/ci-slack-notify.sh "$(printf '*Unreal production release* `%s` published on GitHub.\n%s' "$VERSION" "$URL")"
+
+  notify-failure:
+    name: Slack (release failure)
+    needs: [validate-release, create-release]
+    if: ${{ failure() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts/ci-slack-notify.sh
+          sparse-checkout-cone-mode: false
+      - env:
+          SLACK_WEBHOOK_URL: ${{ secrets.CI_SLACK_WEBHOOK_URL }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          ./scripts/ci-slack-notify.sh "$(printf '*Unreal production release failed*\nRun: %s' "$RUN_URL")"

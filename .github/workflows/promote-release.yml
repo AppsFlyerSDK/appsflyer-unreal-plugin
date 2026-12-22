@@ -1,0 +1,132 @@
+# =============================================================================
+# Promote Release: on the label "pass QA ready for deploy" on a release PR, checks that
+# `rc-smoke/github` passed on the PR head, strips -rcN (X.Y.Z-rcN -> X.Y.Z in every version
+# pin, the RELEASENOTES heading included) and pushes the commit to the release branch.
+# Merging the PR then publishes the release (production-release.yml).
+# =============================================================================
+
+name: Promote Release
+
+on:
+  pull_request:
+    types: [labeled]
+
+concurrency:
+  group: promote-release-${{ github.event.pull_request.number }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  verify-smoke:
+    name: Verify rc-smoke/github
+    if: >-
+      github.event.label.name == 'pass QA ready for deploy' &&
+      startsWith(github.event.pull_request.head.ref, 'releases/') &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.pull_request.base.ref == 'master'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      checks: read
+      pull-requests: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          set -euo pipefail
+          conclusion="$(gh api "repos/$REPO/commits/$HEAD_SHA/check-runs?check_name=rc-smoke/github" \
+            --jq '.check_runs | sort_by(.completed_at // "") | last | .conclusion // "missing"')"
+          echo "rc-smoke/github: $conclusion"
+          if [[ "$conclusion" != success ]]; then
+            gh pr comment "$PR" --repo "$REPO" --body "Promote blocked: \`rc-smoke/github\` is \`$conclusion\` on the head commit."
+            exit 1
+          fi
+
+  # Codegen (cmake) needs the Mac runner.
+  promote:
+    name: Strip -rcN
+    needs: verify-smoke
+    runs-on: [self-hosted, macOS, af-unreal]
+    timeout-minutes: 20
+    permissions:
+      contents: write
+    outputs:
+      current: ${{ steps.ver.outputs.current }}
+      promoted: ${{ steps.ver.outputs.promoted }}
+    env:
+      BRANCH: ${{ github.event.pull_request.head.ref }}
+      HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          ref: ${{ github.event.pull_request.head.ref }}
+      - name: Check the branch did not move
+        run: |
+          [[ "$(git rev-parse HEAD)" == "$HEAD_SHA" ]] || { echo "::error::$BRANCH has new commits since the smoke; rerun RC Smoke"; exit 1; }
+      - name: Strip -rcN
+        id: ver
+        run: |
+          set -euo pipefail
+          cur="$(jq -r .pluginVersion version/plugin-version.json)"
+          echo "current=$cur" >> "$GITHUB_OUTPUT"
+          if [[ "$cur" =~ ^([0-9]+\.[0-9]+\.[0-9]+)-rc[0-9]+$ ]]; then
+            echo "promoted=${BASH_REMATCH[1]}" >> "$GITHUB_OUTPUT"
+            ./scripts/rc-promote-strip-rc.sh "${BASH_REMATCH[1]}"
+          elif [[ "$cur" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "promoted=$cur" >> "$GITHUB_OUTPUT"
+            echo "already promoted: $cur"
+          else
+            echo "::error::unexpected version: $cur"; exit 1
+          fi
+      - name: Commit and push
+        env:
+          CURRENT: ${{ steps.ver.outputs.current }}
+          PROMOTED: ${{ steps.ver.outputs.promoted }}
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -u
+          git diff --cached --stat
+          git diff --cached --quiet || git commit -q -m "chore: promote $CURRENT -> $PROMOTED"
+          git push origin "HEAD:$BRANCH"
+
+  comment:
+    name: PR comment
+    needs: promote
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      pull-requests: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+          CURRENT: ${{ needs.promote.outputs.current }}
+          PROMOTED: ${{ needs.promote.outputs.promoted }}
+        run: |
+          gh pr comment "$PR" --repo "$REPO" --body "Promoted \`$CURRENT\` -> \`$PROMOTED\`. Merge to **master** to publish the release \`v$PROMOTED\`."
+
+  notify-failure:
+    name: Slack (promote failure)
+    needs: [verify-smoke, promote, comment]
+    if: ${{ failure() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts/ci-slack-notify.sh
+          sparse-checkout-cone-mode: false
+      - env:
+          SLACK_WEBHOOK_URL: ${{ secrets.CI_SLACK_WEBHOOK_URL }}
+          PR_URL: ${{ github.event.pull_request.html_url }}
+        run: |
+          ./scripts/ci-slack-notify.sh "$(printf '*Unreal promote-release failed*\nPR: %s' "$PR_URL")"

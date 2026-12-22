@@ -1,0 +1,113 @@
+# =============================================================================
+# RC Smoke: the smoke plan (.af-smoke/rc-test-plan.json) on the Android and iOS devices against
+# the GitHub prerelease tag vX.Y.Z-rcN, then the check run `rc-smoke/github` on the tag's commit.
+# promote-release.yml requires that check to be green on the release PR head.
+#
+# Called by rc-release.yml once the prerelease exists; start it by hand to rerun a smoke.
+# The devices run in android-e2e.yml / ios-e2e.yml (protected `e2e` environment).
+# =============================================================================
+
+name: RC Smoke
+
+on:
+  workflow_dispatch:
+    inputs:
+      rc_version:
+        description: Published RC version (X.Y.Z-rcN)
+        required: true
+        type: string
+      release_branch:
+        description: Release branch (releases/X.x.x/X.Y.x/X.Y.Z-rcN)
+        required: true
+        type: string
+  workflow_call:
+    inputs:
+      rc_version:
+        type: string
+        required: true
+      release_branch:
+        type: string
+        required: true
+
+concurrency:
+  group: rc-smoke-${{ inputs.rc_version }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  resolve:
+    name: Resolve the prerelease tag
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      tag: ${{ steps.r.outputs.tag }}
+      sha: ${{ steps.r.outputs.sha }}
+    steps:
+      - id: r
+        env:
+          RC: ${{ inputs.rc_version }}
+          BRANCH: ${{ inputs.release_branch }}
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          [[ "$RC" =~ ^[0-9]+\.[0-9]+\.[0-9]+-rc[0-9]+$ ]] || { echo "::error::rc_version must be X.Y.Z-rcN"; exit 1; }
+          [[ "$BRANCH" == "releases/"*"/$RC" && "$BRANCH" =~ ^[A-Za-z0-9._/-]+$ ]] || { echo "::error::release_branch does not match rc_version"; exit 1; }
+          tag="v$RC"
+          gh release view "$tag" --repo "$REPO" --json isPrerelease --jq .isPrerelease | grep -qx true \
+            || { echo "::error::$tag is not a GitHub prerelease"; exit 1; }
+          sha="$(gh api "repos/$REPO/commits/$tag" --jq .sha)"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          echo "smoke on $tag ($sha)"
+
+  smoke-android:
+    name: Android RC smoke
+    needs: resolve
+    uses: ./.github/workflows/android-e2e.yml
+    with:
+      ref: ${{ needs.resolve.outputs.tag }}
+      plan: smoke
+
+  smoke-ios:
+    name: iOS RC smoke
+    needs: resolve
+    uses: ./.github/workflows/ios-e2e.yml
+    with:
+      ref: ${{ needs.resolve.outputs.tag }}
+      plan: smoke
+
+  post-check-run:
+    name: Post rc-smoke/github
+    needs: [resolve, smoke-android, smoke-ios]
+    if: ${{ always() && needs.resolve.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      checks: write
+    steps:
+      - uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8
+        env:
+          HEAD_SHA: ${{ needs.resolve.outputs.sha }}
+          TAG: ${{ needs.resolve.outputs.tag }}
+          ANDROID: ${{ needs.smoke-android.result }}
+          IOS: ${{ needs.smoke-ios.result }}
+        with:
+          script: |
+            const { ANDROID, IOS, TAG, HEAD_SHA } = process.env;
+            const conclusion = ANDROID === 'success' && IOS === 'success' ? 'success' : 'failure';
+            await github.rest.checks.create({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              name: 'rc-smoke/github',
+              head_sha: HEAD_SHA,
+              status: 'completed',
+              conclusion,
+              output: {
+                title: `rc-smoke/github: ${conclusion}`,
+                summary: `Unreal RC smoke on ${TAG}. Android: ${ANDROID}. iOS: ${IOS}.`,
+              },
+            });
+            if (conclusion !== 'success') core.setFailed(`smoke ${conclusion}`);
