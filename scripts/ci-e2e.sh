@@ -170,6 +170,13 @@ fi
 echo "Running $PLAN_FILE${SCENARIO_PHASE:+ ($SCENARIO_PHASE)}"
 "$ROOT/scripts/af-scenario-runner.sh" "${args[@]}" > "$RUN_DIR/runner-output.txt" 2>&1 || true
 
+if [[ ! -f "$RUN_DIR/latest.json" ]]; then
+    # The runner stopped before writing a report: its own errors carry no check evidence.
+    echo "### E2E $PLATFORM: no report"
+    sed 's/\x1b\[[0-9;]*m//g' "$RUN_DIR/runner-output.txt" | grep '^\[FAIL\]' | tail -3 || true
+    exit 1
+fi
+
 summary="$(mktemp)"
 status=0
 "$ROOT/scripts/ci-e2e-summary.sh" "$RUN_DIR/latest.json" > "$summary" || status=$?

@@ -17,7 +17,9 @@ jq -r '
   "",
   "| Phase | Check | Status |",
   "| --- | --- | --- |",
-  (.phases[] | .phase_id as $p | (.checks // {}) | to_entries[] | "| \($p) | \(.key) | \(.value.status) |")
+  (.phases[] | .phase_id as $p
+    | if ((.checks // {}) | length) == 0 then "| \($p) | (no checks recorded) | \(.status) |"
+      else (.checks | to_entries[] | "| \($p) | \(.key) | \(.value.status) |") end)
 ' "$REPORT"
 
 [[ "$(jq -r '.overall_status' "$REPORT")" == "PASS" ]]

@@ -337,6 +337,23 @@ ios_on_device() { [[ -n "$IOS_DEVICE" ]]; }
 # ─── UE: iOS app on this Mac ("Designed for iPad") ──────────────────────────
 ios_on_mac() { [[ "$IOS_MAC" == true ]]; }
 IOS_MAC_LAUNCHES=0
+IOS_MAC_ACCESS_OK=false
+
+# The app's QA log is in its data container. macOS protects other apps' containers: without
+# Full Disk Access every lookup comes back empty, and the run would wait for markers it can
+# never read. No container metadata readable at all means no access (a Mac always has some).
+ios_mac_check_access() {
+  $IOS_MAC_ACCESS_OK && return 0
+  local meta
+  for meta in "$HOME"/Library/Containers/*/.com.apple.containermanagerd.metadata.plist; do
+    if plutil -extract MCMMetadataIdentifier raw -o - "$meta" >/dev/null 2>&1; then
+      IOS_MAC_ACCESS_OK=true
+      return 0
+    fi
+  done
+  log_fail "Cannot read app containers in ~/Library/Containers. Give Full Disk Access to the app that starts the runner (Terminal: System Settings > Privacy & Security > Full Disk Access), then restart run.sh."
+  exit 1
+}
 
 # The MakeMacNative.sh wrapper: <app dir>/iOSonMac/<App>.app (IOS_MAC_APP overrides).
 ios_mac_app() {
@@ -387,6 +404,7 @@ ios_mac_pull_qa_log() {
 # Fresh install: the app keeps its data container when the bundle goes away, so delete that.
 ios_mac_uninstall() {
   local container
+  ios_mac_check_access
   ios_mac_terminate
   container=$(ios_mac_container)
   if [[ -z "$container" ]]; then
@@ -505,7 +523,10 @@ ios_get_booted_udid() {
 }
 
 ios_ensure_udid() {
-  ios_on_mac && return 0
+  if ios_on_mac; then
+    ios_mac_check_access
+    return 0
+  fi
   if [[ -z "$IOS_UDID" ]] && ios_on_device; then
     IOS_UDID=$(ios_device_resolve)
     if [[ -z "$IOS_UDID" ]]; then
