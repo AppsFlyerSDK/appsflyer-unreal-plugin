@@ -19,7 +19,7 @@
 # the adb commands (ANDROID_SERIAL), even with a phone connected. It is shut down on exit.
 # It renders on the Mac GPU (-gpu host, no window): on SwiftShader, Unreal hangs in Vulkan RHI init.
 #   AF_E2E_EMULATOR_GPU  emulator -gpu mode (default host)
-#   IOS_TARGET      device (default: the iPhone connected by USB) or mac: the same arm64 build run
+#   IOS_TARGET      mac (default, as in ios-e2e.yml) or device (the iPhone connected by USB). mac: the same arm64 build run
 #                   natively on this Apple silicon Mac ("Designed for iPad", as BuildCookRun
 #                   -macnative makes it). A fresh install deletes the app's data container, which
 #                   needs Full Disk Access for the runner.
@@ -59,7 +59,7 @@ EMU_PORT="${AF_E2E_EMULATOR_PORT:-5584}"
 [[ "$AVD_IMAGE" =~ ^system-images\;[A-Za-z0-9._-]+\;[A-Za-z0-9._-]+\;[A-Za-z0-9._-]+$ ]] || { echo "error: bad AF_E2E_AVD_IMAGE" >&2; exit 2; }
 [[ "$EMU_PORT" =~ ^[0-9]+$ && $((EMU_PORT % 2)) -eq 0 && EMU_PORT -ge 5554 && EMU_PORT -le 5682 ]] \
     || { echo "error: AF_E2E_EMULATOR_PORT must be an even port from 5554 to 5682" >&2; exit 2; }
-IOS_TARGET="${IOS_TARGET:-device}"
+IOS_TARGET="${IOS_TARGET:-mac}"
 if [[ "$PLATFORM" == "ios" && "$IOS_TARGET" != "device" && "$IOS_TARGET" != "mac" ]]; then
     echo "error: IOS_TARGET must be device or mac" >&2
     exit 2

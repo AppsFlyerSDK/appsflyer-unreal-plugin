@@ -583,8 +583,8 @@ ios_launch() {
     mode_args=(-afQaMode "$LAUNCH_MODE")
   fi
   if ios_on_mac; then
-    ios_mac_launch ${mode_args[@]+"${mode_args[@]}"} || true
-    return 0
+    ios_mac_launch ${mode_args[@]+"${mode_args[@]}"}
+    return
   fi
   if ios_on_device; then
     ios_device_launch ${mode_args[@]+"${mode_args[@]}"} || true
@@ -1052,7 +1052,17 @@ run_phase() {
     fi
     sleep 1
 
-    platform_launch
+    if ! platform_launch; then
+      log_fail "Launch failed — aborting phase"
+      phase_status="BLOCKED"
+      local launch_blocked
+      launch_blocked=$(jq -n \
+        --arg pid "$phase_id" \
+        --arg ps "$phase_status" \
+        '{phase_id: $pid, status: $ps, checks: {}, log_file: "N/A", note: "Launch failed"}')
+      PHASE_RESULTS=$(echo "$PHASE_RESULTS" | jq --argjson r "$launch_blocked" '. + [$r]')
+      return
+    fi
     # Poll the QA log for the auto-run-complete marker rather than always
     # sleeping the full ceiling. Use a slower interval here because each ADB
     # `run-as cat` is costly on GitHub's emulator.
@@ -1285,6 +1295,10 @@ main() {
 
   local overall_status="PASS"
   if [[ $FAILED_CHECKS -gt 0 ]]; then
+    overall_status="FAIL"
+  fi
+  # A phase that could not install or launch the app ran no checks, but the run did not pass.
+  if echo "$PHASE_RESULTS" | jq -e 'any(.[]; .status == "BLOCKED")' >/dev/null; then
     overall_status="FAIL"
   fi
   if $ABORTED; then

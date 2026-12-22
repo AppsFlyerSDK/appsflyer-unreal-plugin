@@ -70,7 +70,7 @@ cp .af-e2e/env.example .env        # fill in DEV_KEY and APP_ID
 RUN_DIR=/tmp/af-e2e-android ./scripts/ci-e2e.sh android
 
 # iOS build run natively on this Apple silicon Mac, no iPhone (needs Full Disk Access for the terminal)
-IOS_TARGET=mac RUN_DIR=/tmp/af-e2e-ios ./scripts/ci-e2e.sh ios
+RUN_DIR=/tmp/af-e2e-ios ./scripts/ci-e2e.sh ios
 
 # iOS on a physical iPhone (unlocked, trusted)
 ./scripts/ue-build-e2e.sh ios

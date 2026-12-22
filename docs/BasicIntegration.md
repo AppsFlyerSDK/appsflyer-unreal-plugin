@@ -27,10 +27,30 @@ The calls reach the SDK in the order you make them, so make them in this order:
 ```cpp
 #include "AppsFlyerRpcHelpers.h"
 #include "Generated/AppsFlyerApi.h"
+#include "Misc/CoreDelegates.h"
+
+namespace
+{
+	// The session-ready listener and the IsSessionReady check below can both fire for the same
+	// session: start once per foreground cycle.
+	bool bStartRequested = false;
+
+	void StartOnce()
+	{
+		if (!bStartRequested)
+		{
+			bStartRequested = true;
+			FAppsFlyerApi::Start();
+		}
+	}
+}
 
 void UMyGameInstance::Init()
 {
 	Super::Init();
+
+	// Allow the next start when the app goes to the background.
+	FCoreDelegates::ApplicationWillEnterBackgroundDelegate.AddLambda([]() { bStartRequested = false; });
 
 	// 1. Listeners.
 	FAppsFlyerApi::RegisterConversionListener(
@@ -64,13 +84,13 @@ void UMyGameInstance::Init()
 		}
 		// 4. start on each session-ready: after init, and on each return to the foreground.
 		FAppsFlyerApi::RegisterSessionReadyListener(
-			[](const FAppsFlyerCallbackPayload&) { FAppsFlyerApi::Start(); },
+			[](const FAppsFlyerCallbackPayload&) { StartOnce(); },
 			[](const FAppsFlyerResult&) {
 				// The session may have become ready before the listener was in place.
 				FAppsFlyerApi::IsSessionReady([](const FAppsFlyerBoolResult& Ready) {
 					if (Ready.bSuccess && Ready.Value)
 					{
-						FAppsFlyerApi::Start();
+						StartOnce();
 					}
 				});
 			});
