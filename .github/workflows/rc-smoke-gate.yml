@@ -1,0 +1,47 @@
+# Release PRs (releases/** -> master): waits for the check run `rc-smoke/github` on the PR head.
+# GitHub does not start workflows for events made with the workflow token, so this runs when a
+# person opens, reopens or pushes to the PR, not when RC Release opens it. See .github/CI.md.
+name: RC Smoke Gate
+
+on:
+  pull_request:
+    types: [opened, reopened, synchronize, ready_for_review]
+    branches: [master]
+
+concurrency:
+  group: rc-smoke-gate-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+  checks: read
+
+jobs:
+  verify-smoke:
+    name: Verify rc-smoke/github
+    if: startsWith(github.event.pull_request.head.ref, 'releases/') && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Wait for rc-smoke/github on the PR head
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          deadline=$(( $(date +%s) + 2400 ))
+          while true; do
+            check="$(gh api "repos/$REPO/commits/$HEAD_SHA/check-runs?check_name=rc-smoke/github" \
+              --jq '.check_runs | sort_by(.completed_at // .started_at // "") | last // empty')"
+            if [[ -n "$check" ]]; then
+              status="$(jq -r '.status // ""' <<< "$check")"
+              conclusion="$(jq -r '.conclusion // ""' <<< "$check")"
+              case "$status:$conclusion" in
+                completed:success) echo "rc-smoke/github: success"; exit 0 ;;
+                completed:*) echo "::error::rc-smoke/github conclusion=$conclusion"; exit 1 ;;
+              esac
+            fi
+            [[ "$(date +%s)" -ge "$deadline" ]] && { echo "::error::timed out waiting for rc-smoke/github"; exit 1; }
+            sleep 30
+          done

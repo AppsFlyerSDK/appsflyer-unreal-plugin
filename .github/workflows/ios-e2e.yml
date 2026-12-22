@@ -1,0 +1,120 @@
+# =============================================================================
+# iOS E2E: QA Demo package run natively on the self-hosted Mac runner (default target=mac,
+# no phone; target=device uses the iPhone connected by USB),
+# then .af-e2e/test-plan.json (or the smoke plan) with scripts/af-scenario-runner.sh.
+#
+# Security (details in .github/CI.md):
+# - Manual start or a call from another workflow; the job runs in the protected `e2e`
+#   environment, which holds ENV_FILE (DEV_KEY, APP_ID) and needs a reviewer's approval.
+# - `ref` must be a branch or tag of this repository: no fork commits get the dev key.
+# - Device output holds device identifiers and stays on the runner (AF_E2E_ARCHIVE).
+#   The CI log and job summary get only pass/fail per check. Nothing is uploaded.
+# =============================================================================
+
+name: iOS E2E
+
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: Branch or tag to test (empty = the branch this runs from)
+        type: string
+        default: ''
+      plan:
+        description: Test plan
+        type: choice
+        options: [e2e, smoke]
+        default: e2e
+      run_scenarios:
+        description: Run the plan (off = build only)
+        type: boolean
+        default: true
+      scenario_phase:
+        description: One phase only, for example phase_7 (empty = all)
+        type: string
+        default: ''
+      target:
+        description: Where to run (mac = natively on the runner Mac, device = USB iPhone)
+        type: choice
+        options: [mac, device]
+        default: mac
+  workflow_call:
+    inputs:
+      ref:
+        type: string
+        default: ''
+      plan:
+        type: string
+        default: e2e
+      run_scenarios:
+        type: boolean
+        default: true
+      scenario_phase:
+        type: string
+        default: ''
+      target:
+        type: string
+        default: mac
+    secrets:
+      ENV_FILE:
+        required: false
+
+permissions:
+  contents: read
+
+# One run per device at a time.
+concurrency:
+  group: e2e-ios
+  cancel-in-progress: false
+
+jobs:
+  e2e-ios:
+    name: E2E Tests (iOS)
+    runs-on: [self-hosted, macOS, af-unreal]
+    environment: e2e
+    timeout-minutes: 120
+    steps:
+      - name: Check the ref
+        env:
+          REF: ${{ inputs.ref }}
+          REPO: ${{ github.repository }}
+        run: |
+          [[ -z "$REF" ]] && { echo "testing $GITHUB_REF_NAME"; exit 0; }
+          if [[ ! "$REF" =~ ^[A-Za-z0-9._/-]+$ || "$REF" == refs/* ]]; then
+            echo "error: ref must be a branch or tag name" >&2
+            exit 1
+          fi
+          if ! git ls-remote --exit-code "https://github.com/$REPO.git" "refs/heads/$REF" "refs/tags/$REF" >/dev/null; then
+            echo "error: $REF is not a branch or tag of $REPO" >&2
+            exit 1
+          fi
+          echo "testing $REF"
+
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          ref: ${{ inputs.ref != '' && inputs.ref || github.ref }}
+          persist-credentials: false
+
+      - name: Mask the dev key and create the run folder
+        env:
+          ENV_FILE: ${{ secrets.ENV_FILE }}
+          RUN_NAME: ${{ github.run_id }}-${{ github.run_attempt }}-ios
+        run: |
+          if [[ -z "$ENV_FILE" ]]; then
+            echo "error: the e2e environment has no ENV_FILE secret" >&2
+            exit 1
+          fi
+          # GitHub masks the secret as a whole; mask the bare key as well.
+          dev_key="$(printf '%s\n' "$ENV_FILE" | sed -n 's/^[[:space:]]*DEV_KEY[[:space:]]*=[[:space:]]*//p' | tail -1 | tr -d '"\r')"
+          [[ -n "$dev_key" ]] && echo "::add-mask::$dev_key"
+          echo "RUN_DIR=${AF_E2E_ARCHIVE:-$HOME/af-e2e-runs}/$RUN_NAME" >> "$GITHUB_ENV"
+          echo "logs and reports stay on the runner in \$AF_E2E_ARCHIVE/$RUN_NAME"
+
+      - name: Build and run E2E
+        env:
+          ENV_FILE: ${{ secrets.ENV_FILE }}
+          PLAN: ${{ inputs.plan }}
+          RUN_SCENARIOS: ${{ inputs.run_scenarios }}
+          SCENARIO_PHASE: ${{ inputs.scenario_phase }}
+          IOS_TARGET: ${{ inputs.target }}
+        run: ./scripts/ci-e2e.sh ios
