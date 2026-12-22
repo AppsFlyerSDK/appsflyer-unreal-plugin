@@ -58,6 +58,10 @@
 		{
 			"Name": "CompositeCore",
 			"Enabled": false
+		},
+		{
+			"Name": "OnlineSubsystemIOS",
+			"Enabled": false
 		}
 	],
 	"TargetPlatforms": [

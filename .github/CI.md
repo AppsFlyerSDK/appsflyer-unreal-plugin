@@ -5,9 +5,9 @@ The workflows follow the layout of the Cocos2d-x plugin. Builds, tests and devic
 | Workflow | Starts on | Runs | Secrets |
 | --- | --- | --- | --- |
 | `lint-test-build.yml` | pull requests from this repository to `development`, `master`, `releases/**` and `dev/**` (not for changes to `*.md` and `docs/` only); manual; a call from another workflow (`skip_unit`, `skip_builds`) | version pins, headless C++ tests, Android JVM tests, schema/codegen parity, Unreal editor build and Automation tests | none |
-| `android-e2e.yml`, `ios-e2e.yml` | manual (**Actions > Android E2E / iOS E2E > Run workflow**); a call from another workflow | QA Demo package build, then the test plan on the connected device | `ENV_FILE` in the `e2e` environment |
+| `android-e2e.yml`, `ios-e2e.yml` | manual (**Actions > Android E2E / iOS E2E > Run workflow**); a call from another workflow | QA Demo package build, then the test plan: Android on a headless emulator the job starts (`target: device` for the USB phone); iOS natively on the runner Mac (`target: device` for the USB iPhone) | `ENV_FILE` in the `e2e` environment |
 | `rc-release.yml` | manual | release branch, version bump, Lint, Test & Build, both E2E suites, GitHub prerelease, RC Smoke, release PR | `ENV_FILE` (through E2E), `CI_SLACK_WEBHOOK_URL` |
-| `rc-smoke.yml` | a call from `rc-release.yml`; manual (rerun) | the smoke plan on both devices against the prerelease tag, then the check `rc-smoke/github` | `ENV_FILE` (through E2E) |
+| `rc-smoke.yml` | a call from `rc-release.yml`; manual (rerun) | the smoke plan on Android and iOS against the prerelease tag, then the check `rc-smoke/github` | `ENV_FILE` (through E2E) |
 | `rc-smoke-gate.yml` | pull requests from `releases/**` to `master` | waits for `rc-smoke/github` on the PR head | none |
 | `promote-release.yml` | the label `pass QA ready for deploy` on a release PR | strips `-rcN` from every version pin and pushes the commit | `CI_SLACK_WEBHOOK_URL` |
 | `production-release.yml` | a merged release PR to `master`; manual | GitHub release `vX.Y.Z` on the merge commit | `CI_SLACK_WEBHOOK_URL` |
@@ -99,8 +99,10 @@ On the Mac that has UE 5.7, Xcode and the Android SDK:
    ```
    This file holds paths only. Never put the dev key here.
 4. **Prepare the devices for E2E.**
-   - Connect the Android phone with USB debugging authorised. The job keeps it awake during the run.
-   - Connect the iPhone and unlock it. Turn off auto-lock (**Settings > Display & Brightness > Auto-Lock > Never**): a locked phone fails the run.
+   - Android runs on an emulator by default. Install the emulator and the image once: `sdkmanager emulator "system-images;android-35;google_apis_playstore;arm64-v8a"`. The first run creates the AVD `af-unreal-e2e` from it. Each run boots it headless on port 5584 (`emulator-5584`) with wiped data, so the app installs fresh, and shuts it down at the end. It renders on the Mac GPU (`-gpu host`, still without a window): on SwiftShader, Unreal hangs in Vulkan RHI init. A phone connected at the same time is not touched. Override with `AF_E2E_AVD`, `AF_E2E_AVD_IMAGE`, `AF_E2E_EMULATOR_PORT` and `AF_E2E_EMULATOR_GPU` in the runner `.env`.
+   - For `target: device`, connect the Android phone with USB debugging authorised. The job keeps it awake during the run.
+   - For iOS `target: device`, connect the iPhone and unlock it. Turn off auto-lock (**Settings > Display & Brightness > Auto-Lock > Never**): a locked phone fails the run.
+   - iOS runs on the runner Mac by default (`target: mac`), no phone is needed. The job wraps the same arm64 build as an iOS app for an Apple silicon Mac ("Designed for iPad", `MakeMacNative.sh`, what BuildCookRun `-macnative` does) and runs it on the runner Mac. The runner Mac must be in the provisioning profile, like a test device. For a fresh install the runner deletes the app's data container, and macOS allows that only with Full Disk Access: in **System Settings > Privacy & Security > Full Disk Access**, turn it on for the app that starts the runner (Terminal, when `./run.sh` runs in Terminal). The Demo turns off the engine plugin `OnlineSubsystemIOS`: its MarketplaceKit check crashes an iOS app on a Mac, and the Demo does not use it.
 
 ## Repository settings
 

@@ -6,6 +6,9 @@
 #     (install, uninstall, launch, terminate, -deepLinkURL launch, af_qa_logs.txt from Documents).
 #     XCODE_DEVICE picks the Xcode whose devicectl runs (default: the selected Xcode).
 #   - ios_terminate_app, callable from plan pre_actions on a simulator or a device.
+#   - iOS app on this Apple silicon Mac ("Designed for iPad", BuildCookRun -macnative): --ios-mac.
+#     The device build wrapped by Engine/Build/BatchFiles/Mac/MakeMacNative.sh, launched with
+#     `open`; uninstall deletes the app's data container, which needs Full Disk Access.
 #
 # af-scenario-runner.sh — Unified AppsFlyer plugin scenario runner
 #
@@ -53,6 +56,8 @@ REPORT_DIR=""
 LOG_TAG="AF_QA"
 # UE: empty = simulator; a UDID or "auto" = physical device via devicectl.
 IOS_DEVICE="${IOS_DEVICE:-}"
+# UE: true = run the iOS app natively on this Mac (--ios-mac).
+IOS_MAC="${IOS_MAC:-false}"
 # Default poll interval for wait_for_qa_marker (overridable per phase).
 DEFAULT_QA_POLL_SEC=5
 
@@ -92,6 +97,7 @@ Options:
   --verbose                  Print extra debug output (optional)
   --report-dir <path>        Override report output directory (optional)
   --ios-device <udid|auto>   iOS: run on a connected device instead of a simulator (UE)
+  --ios-mac                  iOS: run the app natively on this Apple silicon Mac (UE)
   -h, --help                 Show this help
 
 Examples:
@@ -123,6 +129,7 @@ while [[ $# -gt 0 ]]; do
     --verbose)   VERBOSE=true; shift ;;
     --report-dir) REPORT_DIR="$2"; shift 2 ;;
     --ios-device) IOS_DEVICE="$2"; shift 2 ;;  # UE: physical iPhone (udid or "auto")
+    --ios-mac) IOS_MAC=true; shift ;;  # UE: iOS app on this Mac
     -h|--help)   usage ;;
     *) echo "Unknown option: $1"; usage ;;
   esac
@@ -187,6 +194,11 @@ PHASE_RESULTS="[]"
 # --- Android ---
 
 android_get_device() {
+  # adb uses ANDROID_SERIAL when it is set (CI emulator); show that device.
+  if [[ -n "${ANDROID_SERIAL:-}" ]]; then
+    adb devices | awk -v s="$ANDROID_SERIAL" '$1 == s && $2 == "device" {print $1}'
+    return
+  fi
   adb devices | grep -w "device" | head -1 | awk '{print $1}'
 }
 
@@ -215,9 +227,32 @@ android_install() {
   adb install -r "$APP_PATH"
 }
 
+# logcat is recorded as a stream from each launch until the next one. A dump taken
+# afterwards (`logcat -d`) can stop early while the app keeps logging into a busy
+# buffer; on the emulator it once ended 0.3 s after launch and lost every SDK line.
+LOGCAT_STREAM_FILE=""
+LOGCAT_STREAM_PID=""
+
+android_stop_logcat_stream() {
+  if [[ -n "$LOGCAT_STREAM_PID" ]]; then
+    kill "$LOGCAT_STREAM_PID" 2>/dev/null || true
+    wait "$LOGCAT_STREAM_PID" 2>/dev/null || true
+    LOGCAT_STREAM_PID=""
+  fi
+}
+
+android_start_logcat_stream() {
+  android_stop_logcat_stream
+  [[ -n "$LOGCAT_STREAM_FILE" ]] && rm -f "$LOGCAT_STREAM_FILE"
+  LOGCAT_STREAM_FILE=$(mktemp)
+  adb logcat -v threadtime > "$LOGCAT_STREAM_FILE" 2>&1 &
+  LOGCAT_STREAM_PID=$!
+}
+
 android_launch() {
   log_info "Launching $PACKAGE_NAME..."
   adb logcat -c
+  android_start_logcat_stream
   if [[ -n "$LAUNCH_MODE" ]]; then
     log_info "Launch mode: $LAUNCH_MODE (intent extra afQaMode)"
     adb shell am start -n "${PACKAGE_NAME}/${ACTIVITY}" --es afQaMode "$LAUNCH_MODE"
@@ -264,7 +299,13 @@ android_collect_logs() {
   # routing, and the count_matches checks need them. Use **-i** and broad
   # substrings (see iOS `simctl log show` grep) so variant tags / response
   # lines are not dropped. Override tail with ANDROID_LOGCAT_TAIL_LINES.
-  adb logcat -d -t "$tail_lines" 2>&1 | grep -Ei "${LOG_TAG}|AppsFlyer|appsflyer|AF-AFLogger|chromium|Console|Cordova|WebView|response code|response_status|preparing data:" >> "$log_file" || true
+  local filter="${LOG_TAG}|AppsFlyer|appsflyer|AF-AFLogger|chromium|Console|Cordova|WebView|response code|response_status|preparing data:"
+  if [[ -n "$LOGCAT_STREAM_PID" ]] && kill -0 "$LOGCAT_STREAM_PID" 2>/dev/null; then
+    sleep 1  # let the stream catch up
+    grep -Ei "$filter" "$LOGCAT_STREAM_FILE" >> "$log_file" || true
+  else
+    adb logcat -d -t "$tail_lines" 2>&1 | grep -Ei "$filter" >> "$log_file" || true
+  fi
 }
 
 android_background_app() {
@@ -292,6 +333,93 @@ IOS_LAST_PID=""
 # UE: physical device support ------------------------------------------------------------------
 
 ios_on_device() { [[ -n "$IOS_DEVICE" ]]; }
+
+# ─── UE: iOS app on this Mac ("Designed for iPad") ──────────────────────────
+ios_on_mac() { [[ "$IOS_MAC" == true ]]; }
+IOS_MAC_LAUNCHES=0
+
+# The MakeMacNative.sh wrapper: <app dir>/iOSonMac/<App>.app (IOS_MAC_APP overrides).
+ios_mac_app() {
+  if [[ -n "${IOS_MAC_APP:-}" ]]; then
+    echo "$IOS_MAC_APP"
+  else
+    echo "$(dirname "$APP_PATH")/iOSonMac/$(basename "$APP_PATH")"
+  fi
+}
+
+# macOS runs the wrapped app from a translocated copy: match on the wrapper layout.
+ios_mac_pid() {
+  pgrep -f "/Wrapper/$(basename "$APP_PATH")/" | head -1 || true
+}
+
+ios_mac_terminate() {
+  local pid i
+  pid=$(ios_mac_pid)
+  [[ -z "$pid" ]] && return 0
+  log_info "Terminating $PACKAGE_NAME (pid $pid)..."
+  kill "$pid" 2>/dev/null || true
+  for i in $(seq 1 20); do
+    [[ -z "$(ios_mac_pid)" ]] && return 0
+    sleep 0.5
+  done
+  kill -9 "$pid" 2>/dev/null || true
+}
+
+# The app's data container: ~/Library/Containers/<uuid>, named in its metadata plist.
+ios_mac_container() {
+  local meta
+  for meta in "$HOME"/Library/Containers/*/.com.apple.containermanagerd.metadata.plist; do
+    [[ -f "$meta" ]] || continue
+    if [[ "$(plutil -extract MCMMetadataIdentifier raw -o - "$meta" 2>/dev/null)" == "$PACKAGE_NAME" ]]; then
+      dirname "$meta"
+      return 0
+    fi
+  done
+}
+
+ios_mac_pull_qa_log() {
+  local container
+  container=$(ios_mac_container)
+  [[ -n "$container" ]] || return 0
+  cat "$container/Data/Documents/af_qa_logs.txt" 2>/dev/null || true
+}
+
+# Fresh install: the app keeps its data container when the bundle goes away, so delete that.
+ios_mac_uninstall() {
+  local container
+  ios_mac_terminate
+  container=$(ios_mac_container)
+  if [[ -z "$container" ]]; then
+    log_info "No data container for $PACKAGE_NAME, nothing to clear"
+    return 0
+  fi
+  log_info "Deleting the data container of $PACKAGE_NAME..."
+  if ! rm -rf "$container" 2>/dev/null || [[ -d "$container" ]]; then
+    log_fail "Cannot delete $container: give the runner Full Disk Access (System Settings > Privacy & Security)"
+    exit 1
+  fi
+}
+
+# Launch with app arguments; stderr (the UE log) goes to the report folder.
+ios_mac_launch() {
+  local app i
+  app=$(ios_mac_app)
+  ios_mac_terminate
+  IOS_MAC_LAUNCHES=$((IOS_MAC_LAUNCHES + 1))
+  local err_file="${REPORT_DIR%/}/${RUN_ID}_mac_launch${IOS_MAC_LAUNCHES}_stderr.txt"
+  open -n --stderr "$err_file" --stdout /dev/null "$app" --args "$@"
+  IOS_LAST_PID=""
+  for i in $(seq 1 20); do
+    IOS_LAST_PID=$(ios_mac_pid)
+    [[ -n "$IOS_LAST_PID" ]] && break
+    sleep 0.5
+  done
+  if [[ -z "$IOS_LAST_PID" ]]; then
+    log_warn "The app did not start on this Mac (see ~/Library/Logs/DiagnosticReports)"
+    return 1
+  fi
+  log_info "Launched on this Mac, pid $IOS_LAST_PID"
+}
 
 devicectl_cmd() {
   if [[ -n "${XCODE_DEVICE:-}" ]]; then
@@ -342,6 +470,10 @@ ios_device_pull_qa_log() {
 
 # UE: stop the app on a simulator or a device (plan pre_actions call this).
 ios_terminate_app() {
+  if ios_on_mac; then
+    ios_mac_terminate
+    return 0
+  fi
   ios_ensure_udid
   if ios_on_device; then
     local pid
@@ -373,6 +505,7 @@ ios_get_booted_udid() {
 }
 
 ios_ensure_udid() {
+  ios_on_mac && return 0
   if [[ -z "$IOS_UDID" ]] && ios_on_device; then
     IOS_UDID=$(ios_device_resolve)
     if [[ -z "$IOS_UDID" ]]; then
@@ -400,6 +533,10 @@ ios_is_installed() {
 }
 
 ios_uninstall() {
+  if ios_on_mac; then
+    ios_mac_uninstall
+    return 0
+  fi
   ios_ensure_udid
   log_info "Uninstalling $PACKAGE_NAME..."
   if ios_is_installed; then
@@ -414,6 +551,13 @@ ios_uninstall() {
 }
 
 ios_install() {
+  if ios_on_mac; then
+    local app
+    app=$(ios_mac_app)
+    [[ -d "$app" ]] || { log_fail "Mac app not found at $app (wrap the iOS build with MakeMacNative.sh)"; return 1; }
+    log_info "Using the Mac app $app (no install step)"
+    return 0
+  fi
   ios_ensure_udid
   log_info "Installing $APP_PATH..."
   if [[ ! -d "$APP_PATH" ]]; then
@@ -438,6 +582,10 @@ ios_launch() {
     log_info "Launch mode: $LAUNCH_MODE (launch argument -afQaMode)"
     mode_args=(-afQaMode "$LAUNCH_MODE")
   fi
+  if ios_on_mac; then
+    ios_mac_launch ${mode_args[@]+"${mode_args[@]}"} || true
+    return 0
+  fi
   if ios_on_device; then
     ios_device_launch ${mode_args[@]+"${mode_args[@]}"} || true
     return 0
@@ -454,6 +602,10 @@ ios_launch() {
 }
 
 ios_get_pid() {
+  if ios_on_mac; then
+    ios_mac_pid
+    return
+  fi
   if ios_on_device; then
     ios_device_pid
     return
@@ -470,6 +622,11 @@ ios_collect_logs() {
   # Always start from an empty file so each phase capture is self-contained.
   : > "$log_file"
 
+  # UE: on this Mac, as on a device, the QA file carries the [AF_QA] lines.
+  if ios_on_mac; then
+    ios_mac_pull_qa_log >> "$log_file"
+    return 0
+  fi
   # UE: a device has no simctl container or log show; the QA file carries the [AF_QA] lines.
   if ios_on_device; then
     ios_device_pull_qa_log >> "$log_file"
@@ -520,6 +677,11 @@ ios_collect_logs() {
 }
 
 ios_background_app() {
+  if ios_on_mac; then
+    log_info "Backgrounding app (activating Finder)..."
+    osascript -e 'tell application "Finder" to activate' >/dev/null 2>&1 || true
+    return 0
+  fi
   ios_ensure_udid
   log_info "Backgrounding app (launching Safari)..."
   xcrun simctl launch "$IOS_UDID" com.apple.mobilesafari 2>/dev/null || true
@@ -527,6 +689,11 @@ ios_background_app() {
 
 ios_trigger_deeplink() {
   local url="$1"
+  if ios_on_mac; then
+    log_info "Triggering deep link: $url"
+    open "$url" 2>/dev/null || true
+    return 0
+  fi
   ios_ensure_udid
   log_info "Triggering deep link: $url"
   xcrun simctl openurl "$IOS_UDID" "$url" 2>/dev/null || true
@@ -537,6 +704,11 @@ ios_launch_with_e2e_deeplink_arg() {
   local url="$1"
   local out
   ios_ensure_udid
+  if ios_on_mac; then
+    log_info "Deep link trigger: open <mac app> --args -deepLinkURL <url>"
+    ios_mac_launch -deepLinkURL "$url"
+    return
+  fi
   if ios_on_device; then
     log_info "Deep link trigger: devicectl process launch $PACKAGE_NAME -deepLinkURL <url>"
     ios_device_launch -deepLinkURL "$url"
@@ -585,6 +757,10 @@ platform_peek_qa_log() {
     for path in app_flutter/af_qa_logs.txt files/af_qa_logs.txt; do
       adb shell "run-as $PACKAGE_NAME cat $path 2>/dev/null" 2>/dev/null && return 0
     done
+    return 0
+  fi
+  if ios_on_mac; then
+    ios_mac_pull_qa_log
     return 0
   fi
   ios_ensure_udid
@@ -1043,6 +1219,7 @@ run_phase() {
 # ─── Main ────────────────────────────────────────────────────────────────────
 
 main() {
+  trap 'android_stop_logcat_stream; [[ -n "$LOGCAT_STREAM_FILE" ]] && rm -f "$LOGCAT_STREAM_FILE"; true' EXIT
   log_step "AppsFlyer Smoke Runner"
   log_info "Started at $RUN_START"
 

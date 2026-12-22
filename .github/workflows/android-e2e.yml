@@ -1,5 +1,6 @@
 # =============================================================================
-# Android E2E: QA Demo package on the device connected to the self-hosted Mac runner,
+# Android E2E: QA Demo package on an emulator started by the self-hosted Mac runner
+# (default; target=device uses the phone connected by USB),
 # then .af-e2e/test-plan.json (or the smoke plan) with scripts/af-scenario-runner.sh.
 #
 # Security (details in .github/CI.md):
@@ -32,6 +33,11 @@ on:
         description: One phase only, for example phase_7 (empty = all)
         type: string
         default: ''
+      target:
+        description: Where to run (emulator = headless AVD on the runner, device = USB phone)
+        type: choice
+        options: [emulator, device]
+        default: emulator
   workflow_call:
     inputs:
       ref:
@@ -46,6 +52,9 @@ on:
       scenario_phase:
         type: string
         default: ''
+      target:
+        type: string
+        default: emulator
     secrets:
       ENV_FILE:
         required: false
@@ -53,7 +62,7 @@ on:
 permissions:
   contents: read
 
-# One run per device at a time.
+# One Android run at a time (one emulator port, one phone).
 concurrency:
   group: e2e-android
   cancel-in-progress: false
@@ -107,4 +116,5 @@ jobs:
           PLAN: ${{ inputs.plan }}
           RUN_SCENARIOS: ${{ inputs.run_scenarios }}
           SCENARIO_PHASE: ${{ inputs.scenario_phase }}
+          ANDROID_TARGET: ${{ inputs.target }}
         run: ./scripts/ci-e2e.sh android

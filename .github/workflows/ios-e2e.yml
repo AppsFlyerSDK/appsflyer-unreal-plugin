@@ -1,5 +1,6 @@
 # =============================================================================
-# iOS E2E: QA Demo package on the device connected to the self-hosted Mac runner,
+# iOS E2E: QA Demo package run natively on the self-hosted Mac runner (default target=mac,
+# no phone; target=device uses the iPhone connected by USB),
 # then .af-e2e/test-plan.json (or the smoke plan) with scripts/af-scenario-runner.sh.
 #
 # Security (details in .github/CI.md):
@@ -32,6 +33,11 @@ on:
         description: One phase only, for example phase_7 (empty = all)
         type: string
         default: ''
+      target:
+        description: Where to run (mac = natively on the runner Mac, device = USB iPhone)
+        type: choice
+        options: [mac, device]
+        default: mac
   workflow_call:
     inputs:
       ref:
@@ -46,6 +52,9 @@ on:
       scenario_phase:
         type: string
         default: ''
+      target:
+        type: string
+        default: mac
     secrets:
       ENV_FILE:
         required: false
@@ -107,4 +116,5 @@ jobs:
           PLAN: ${{ inputs.plan }}
           RUN_SCENARIOS: ${{ inputs.run_scenarios }}
           SCENARIO_PHASE: ${{ inputs.scenario_phase }}
+          IOS_TARGET: ${{ inputs.target }}
         run: ./scripts/ci-e2e.sh ios
