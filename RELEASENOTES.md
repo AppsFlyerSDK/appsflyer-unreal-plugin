@@ -23,7 +23,7 @@ Release type: **Major**
 
 **Known issues:**
 
-- Android SDK 7.0.4 and 7.1.0 send an event logged while the SDK is stopped once it is resumed (DELIVERY-139540).
+- Android SDK 7.0.4 and 7.1.0 send an event logged while the SDK is stopped once it is resumed.
 
 ### 6.18.0
 Release date **May 20, 2026**

@@ -20,7 +20,6 @@ In 6.x, a dev key in **Project Settings > Plugins > AppsFlyer SDK** was enough: 
 | Disable SKAdNetwork | `setDisableSKAdNetwork(true)` (iOS) |
 | Instruct the SDK to collect the TCF data | `enableTCFDataCollection(true)` |
 | Disable AppSetId collection | `disableAppSetId` (Android) |
-| Automatically start the AppsFlyer SDK | `start` in your `registerSessionReadyListener` callback |
 
 | 6.x component event | 7.1 listener |
 | --- | --- |

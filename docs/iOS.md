@@ -73,6 +73,8 @@ To read the IDFA, the app must ask the user with the ATT prompt. The install req
 
    ```cpp
    // In a .cpp of your game module. UnrealBuildTool compiles .cpp files as Objective-C++ on iOS.
+   #include "Async/Async.h"
+   #include "Generated/AppsFlyerApi.h"
    #if PLATFORM_IOS
    #import <AppTrackingTransparency/AppTrackingTransparency.h>
    #endif
@@ -90,7 +92,7 @@ To read the IDFA, the app must ask the user with the ATT prompt. The install req
    });
    ```
 
-   Add `"ApplicationCore"` to your module's private dependencies on iOS. The demo's `Source/Demo/DemoAppsFlyerStart.cpp` is a complete version: it waits for the app to become active, and starts once per foreground cycle.
+   Register it from the `init` completion ([Integration](BasicIntegration.md#setup-order)). The demo's `Source/Demo/DemoAppsFlyerStart.cpp` is a complete version: it waits for the app to become active, and starts once per foreground cycle.
 
 SDK 6's `waitForATTUserAuthorizationWithTimeoutInterval` is gone in SDK 7. Delaying `start` replaces it.
 
