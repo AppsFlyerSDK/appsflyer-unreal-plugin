@@ -3,5 +3,5 @@
 #pragma once
 
 inline constexpr const char AppsFlyerPluginId[] = "unreal";
-inline constexpr const char AppsFlyerPluginVersion[] = "7.1.0-rc1";
+inline constexpr const char AppsFlyerPluginVersion[] = "7.1.0";
 inline constexpr const char AppsFlyerRpcSchemaVersion[] = "1.3.1";
