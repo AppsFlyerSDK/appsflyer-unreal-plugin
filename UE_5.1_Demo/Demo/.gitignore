@@ -86,3 +86,7 @@ DerivedDataCache/*
 /.vscode
 /Intermediate
 /Plugins/AppsFlyerSDK/Intermediate
+
+# iOS entitlements (Associated Domains for OneLink)
+!Build/IOS/Resources/
+!Build/IOS/Resources/*.entitlements

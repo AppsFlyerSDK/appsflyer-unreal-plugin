@@ -7,88 +7,103 @@ hidden: true
 slug: ue-deep-linking
 ---
 
-## Deep Linking
+# Deep linking
 
-![alt text](https://massets.appsflyer.com/wp-content/uploads/2018/03/21101417/app-installed-Recovered.png)
+SDK 7 uses Unified Deep Linking (UDL): one callback, `onDeepLinking`, for both cases.
 
-## Deep Linking Types
+- **Direct deep linking**: the app is installed, and the user opens it from a OneLink.
+- **Deferred deep linking**: the user installs the app from a OneLink. The deep link comes on the first launch.
 
-Since users may or may not have the mobile app installed, there are 2 types of deep linking:
+Read the [OneLink deep linking guide](https://support.appsflyer.com/hc/en-us/articles/208874366) and [Unified Deep Linking](https://dev.appsflyer.com/hc/docs/unified-deep-linking-udl) first.
 
-- Deferred Deep Linking - Serving personalized content to new or former users, directly after the installation. 
-- Direct Deep Linking - Directly serving personalized content to existing users, which already have the mobile app installed.
+## Receive the deep link
 
-For more info please check out the [OneLink™ Deep Linking Guide](https://support.appsflyer.com/hc/en-us/articles/208874366-OneLink-Deep-Linking-Guide#Intro).
-   
-   ![](https://files.readme.io/e0f07bc-AddMethodsGCD.png)
+Register a deep-link listener before `init` (Blueprint node **registerDeepLinkListener**), and parse its payload with `UAppsFlyerRpcHelpers::ParseDeepLinkResult` (Blueprint node **Parse Deep Link Result**). It returns an `FAppsFlyerDeepLinkResult`:
 
-The set up for _deferred deep linking_ and _direct deeplinking_ is the same for UE4:
+| Field | |
+| --- | --- |
+| `Status` | `Found`, `NotFound` or `Error` |
+| `Error` | The error, when `Status` is `Error` |
+| `DeepLink` | The deep link's top-level members, for example `deep_link_value`, `deep_link_sub1`, `campaign`, `is_deferred` |
+| `DeepLinkJson` | The whole deep link object as JSON |
 
-1. Create a new _Actor_ object.
+The Android and iOS SDKs send different status spellings and shapes. The plugin turns both into this struct.
 
-      <img src="https://files.readme.io/83370fb-AddNewActor.png"  width="400"/>
+In C++:
 
-2. Click _Add Component_ and and the **AppsFlyer SDKCallback** Component. 
- 
-   <img src="https://files.readme.io/698d455-AddComponent.png"  width="400"/>
+```cpp
+#include "AppsFlyerRpcHelpers.h"
+#include "Generated/AppsFlyerApi.h"
 
-3. You can now add the required callbacks.
-  
-   <img src="https://files.readme.io/e0f07bc-AddMethodsGCD.png"  width="900"/>
+FAppsFlyerApi::RegisterDeepLinkListener([](const FAppsFlyerCallbackPayload& Payload) {
+	const FAppsFlyerDeepLinkResult Result = UAppsFlyerRpcHelpers::ParseDeepLinkResult(Payload);
+	if (Result.Status == EAppsFlyerDeepLinkStatus::Found)
+	{
+		const FString Value = Result.DeepLink.FindRef(TEXT("deep_link_value"));
+		// Route the player.
+	}
+});
+```
 
-Now you are ready to implement Deeplinking!
+The callback runs on the game thread, on a cold start (the app was launched by the link) and on a warm start (the app was in the background).
 
-### Deferred deep linking
+Related calls: `setDeepLinkTimeout`, `disableAutomaticDeferredDeepLink` with `performDeferredDeepLinking` (see [below](#deferred-deep-links-when-you-choose)), `setOneLinkCustomDomain`, `setResolveDeepLinkURLs`, `addPushNotificationDeepLinkPath`.
 
-Check out the deferred deeplinkg guide from the AppFlyer knowledge base [here](https://support.appsflyer.com/hc/en-us/articles/208874366-OneLink-links-and-experiences#deep-linking-and-deferred-deep-linking)
+### Deferred deep links when you choose
 
-Code Sample to handle the conversion data:  
+By default the SDK looks up the deferred deep link right after the first launch. To run the lookup later, for example after onboarding or consent:
 
-![](https://files.readme.io/59611f1-GCDExample.png)
+1. Turn off the automatic lookup: call `disableAutomaticDeferredDeepLink` before `init`, on every launch. A call after `init` has no effect.
+2. When the game is ready, call `performDeferredDeepLinking` (Blueprint node **performDeferredDeepLinking**). The result arrives in your deep-link listener.
 
-### Direct deep linking
+```cpp
+FAppsFlyerApi::PerformDeferredDeepLinking();
+```
 
-When a deep link is clicked on the device the AppsFlyer SDK will return the link in the [`onAppOpenAttribution`](https://support.appsflyer.com/hc/en-us/articles/208874366-OneLink-Deep-Linking-Guide#deep-linking-data-the-onappopenattribution-method-) method.
+The SDK sends the request once per install. A second call is ignored.
 
-<img src="https://files.readme.io/28f1512-OAOAExample.png"  width="900"/>
+## Android: App Links and URI schemes
 
-## Android deep link setup
-
-### URI scheme
-
-In your app manifest add the following intent-filter to your relevant activity:
+The plugin passes the launch intent and each new intent to the SDK. Your app only needs the intent filters. Add them under **Project Settings > Platforms > Android > Advanced APK Packaging > Extra Settings for \<activity\> section**, or as `ExtraActivitySettings` in `Config/DefaultEngine.ini`:
 
 ```xml
+<intent-filter android:autoVerify="true">
+    <action android:name="android.intent.action.VIEW" />
+    <category android:name="android.intent.category.DEFAULT" />
+    <category android:name="android.intent.category.BROWSABLE" />
+    <data android:scheme="https" android:host="yourapp.onelink.me" android:pathPrefix="/AbCd" />
+</intent-filter>
 <intent-filter>
     <action android:name="android.intent.action.VIEW" />
     <category android:name="android.intent.category.DEFAULT" />
     <category android:name="android.intent.category.BROWSABLE" />
-    <data android:scheme="your unique scheme" />
+    <data android:scheme="yourscheme" />
 </intent-filter>
 ```
 
-### App Links
+For App Links, add the app's SHA-256 signing certificate fingerprint to the OneLink template in the dashboard ([guide](https://support.appsflyer.com/hc/en-us/articles/115005314223)).
 
-For more on App Links check out the guide [here](https://support.appsflyer.com/hc/en-us/articles/115005314223-Deep-Linking-Users-with-Android-App-Links#what-are-android-app-links).
+## iOS: Universal Links and URI schemes
 
-## iOS deep linking setup
+The plugin passes URI schemes and Universal Links that open the app to the SDK, on a cold and a warm start. You add only the configuration below.
 
-For more on Universal Links check out the guide [here](https://support.appsflyer.com/hc/en-us/articles/208874366-OneLink-Deep-Linking-Guide#setups-universal-links).
+1. In the OneLink template, set the Team ID and bundle ID. AppsFlyer hosts the `apple-app-site-association` file.
+2. Add the Associated Domains entitlement. Create an entitlements file and point **Project Settings > Platforms > iOS > Premade Entitlements** (`PremadeIOSEntitlements`) at it:
 
-To work with Universal Links perform the following:
+   ```xml
+   <?xml version="1.0" encoding="UTF-8"?>
+   <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+   <plist version="1.0">
+   <dict>
+       <key>com.apple.developer.associated-domains</key>
+       <array>
+           <string>applinks:yourapp.onelink.me</string>
+       </array>
+   </dict>
+   </plist>
+   ```
 
-1. Configure OneLink sub-domain and link to the mobile app (by hosting the ‘apple-app-site-association’ file - AppsFlyer takes care of this part in the OneLink setup on your dashboard)
-2. Configure the mobile app to register approved domains:
+   The App ID in your provisioning profile needs the Associated Domains capability.
+3. For a URI scheme, add it under **Project Settings > Platforms > iOS > Additional Plist Data** as `CFBundleURLTypes`.
 
-```xml
-<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0">
-    <dict>
-        <key>com.apple.developer.associated-domains</key>
-        <array>
-            <string>applinks:test.onelink.me</string>
-        </array>
-    </dict>
-</plist>
-```
+The demo project (`UE_5.1_Demo/Demo`) has a working setup on both platforms: `Config/DefaultEngine.ini` and `Build/IOS/Resources/Demo.entitlements`.

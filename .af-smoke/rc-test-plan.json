@@ -1,0 +1,143 @@
+{
+  "_meta": {
+    "plan_id": "unreal-rc-smoke",
+    "plugin": "unreal",
+    "version": "1.0.0",
+    "description": "Short smoke for the AppsFlyer Unreal plugin: one fresh-install launch of the QA Demo. Checks SDK start, conversion data, the deep-link callback, events sent to the server and the end of the QA auto-run. Patterns are the same as phase_1 of .af-e2e/test-plan.json.",
+    "platforms": [
+      "android",
+      "ios"
+    ],
+    "schema_version": "1.0.0",
+    "tooling_contract_ref": "SMOKE-001"
+  },
+  "config": {
+    "android": {
+      "package_name": "com.appsflyer.UnrealDemo",
+      "activity": "com.epicgames.unreal.SplashActivity",
+      "apk_path": "UE_5.1_Demo/Demo/Saved/Packages/Android/Demo-arm64.apk",
+      "build_cmd": "./scripts/ue-build-e2e.sh android"
+    },
+    "ios": {
+      "bundle_id": "com.appsflyer.UnrealDemo",
+      "app_path": "UE_5.1_Demo/Demo/Saved/Packages/IOS/Demo.app",
+      "build_cmd": "./scripts/ue-build-e2e.sh ios"
+    }
+  },
+  "report": {
+    "output_dir": ".af-smoke/reports/",
+    "format": "json"
+  },
+  "phases": [
+    {
+      "id": "phase_1",
+      "name": "Cold launch",
+      "scenario_ref": "SMOKE-001",
+      "description": "Fresh install. SDK start, conversion data, deep-link callback, the launch events with HTTP 200, end of the QA auto-run, no fatal errors.",
+      "requires_fresh_install": true,
+      "wait_after_launch_sec": 240,
+      "checks": [
+        {
+          "id": "sdk_started",
+          "description": "startSDK returns SUCCESS",
+          "type": "log_contains",
+          "pattern": "[AF_QA][start] result: SUCCESS",
+          "fail_action": "abort"
+        },
+        {
+          "id": "is_first_launch_true",
+          "description": "onInstallConversionData fires with is_first_launch=true",
+          "type": "log_contains",
+          "pattern": "[AF_QA][CALLBACK][onInstallConversionData]",
+          "payload_check": {
+            "field": "is_first_launch",
+            "expected": "true"
+          },
+          "fail_action": "abort"
+        },
+        {
+          "id": "pre_start_apis_complete",
+          "description": "Pre-start auto APIs ran",
+          "type": "log_contains",
+          "pattern": "[AF_QA][AUTO_APIS] --- Pre-start auto APIs complete ---",
+          "fail_action": "fail"
+        },
+        {
+          "id": "post_start_apis_complete",
+          "description": "Post-start auto APIs ran",
+          "type": "log_contains",
+          "pattern": "[AF_QA][AUTO_APIS] --- Post-start auto APIs complete ---",
+          "fail_action": "fail"
+        },
+        {
+          "id": "get_appsflyer_uid",
+          "description": "getAppsFlyerUID returns a value",
+          "type": "log_contains",
+          "pattern": "[AF_QA][getAppsFlyerUID] result:",
+          "fail_action": "fail"
+        },
+        {
+          "id": "event_qa_demo_launch",
+          "description": "qa_demo_launch event fires",
+          "type": "log_contains",
+          "pattern": "[AF_QA][logEvent(qa_demo_launch)] result:",
+          "fail_action": "fail"
+        },
+        {
+          "id": "http_200_count",
+          "description": "At least 3 HTTP 200 responses from AppsFlyer servers",
+          "type": "count_matches",
+          "pattern": "response code:\\s*200(\\s*OK)?|response_status=200",
+          "minimum": 3,
+          "fail_action": "fail",
+          "platforms": [
+            "android"
+          ]
+        },
+        {
+          "id": "http_200_count_ios",
+          "description": "At least 3 auto-launched events report RPC SUCCESS (iOS log proxy for HTTP 200)",
+          "type": "count_matches",
+          "pattern": "\\[AF_QA\\]\\[logEvent\\(qa_demo_launch\\)\\] result: SUCCESS|\\[AF_QA\\]\\[logEvent: af_purchase sent\\] result: SUCCESS|\\[AF_QA\\]\\[logEvent: af_content_view sent\\] result: SUCCESS",
+          "minimum": 3,
+          "fail_action": "fail",
+          "platforms": [
+            "ios"
+          ]
+        },
+        {
+          "id": "on_deep_linking_callback",
+          "description": "onDeepLinking callback fires (NOT_FOUND expected on clean launch)",
+          "type": "log_contains",
+          "pattern": "[AF_QA][CALLBACK][onDeepLinking]",
+          "fail_action": "fail"
+        },
+        {
+          "id": "auto_run_complete",
+          "description": "Auto-run reached its last step",
+          "type": "log_contains",
+          "pattern": "[AF_QA][AUTO_APIS] --- Auto run complete ---",
+          "fail_action": "fail"
+        },
+        {
+          "id": "no_fatal_errors",
+          "description": "No fatal exceptions or SDK start errors in logs",
+          "type": "absent",
+          "patterns": [
+            "Fatal Exception",
+            "FATAL",
+            "[AF_QA][start] error:",
+            "response code:4",
+            "response code:5",
+            "[AF_QA][init] error:",
+            "[AF_QA][CONFIG]"
+          ],
+          "ignore_http_urls": [
+            "validate-and-log"
+          ],
+          "fail_action": "fail"
+        }
+      ]
+    }
+  ]
+}

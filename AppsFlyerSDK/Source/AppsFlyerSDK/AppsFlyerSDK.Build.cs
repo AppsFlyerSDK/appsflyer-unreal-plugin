@@ -16,37 +16,42 @@ public class AppsFlyerSDK : ModuleRules
 		PrivateIncludePaths.Add("AppsFlyerSDK/Private");
 
 		PublicDependencyModuleNames.AddRange(new string[] { "Engine", "Core", "CoreUObject", "Projects" });
-		PrivateIncludePathModuleNames.AddRange(new string[] { "Settings" });
+		// SDK 7: public generated headers use FJsonObject (Dom/JsonObject.h).
+		PublicDependencyModuleNames.Add("Json");
 
 		if (Target.Platform == UnrealTargetPlatform.IOS)
 		{
-			PublicSystemLibraryPaths.AddRange(
-				new string[] { 
-					GetSwiftStandardLibraryLinkPath("iphoneos"), 
-					"/usr/lib/swift"
+			// SDK 7: AppsFlyerRPC (Swift) and AppsFlyerLib, dynamic vendor xcframework zips from
+			// scripts/fetch-ios-frameworks.sh. UBT unpacks each zip, links the slice for the target
+			// and, with bCopyFramework, embeds the framework in <App>.app/Frameworks, where Xcode
+			// signs it. Embedding keeps each framework's PrivacyInfo.xcprivacy and vendor signature in
+			// the app. AppsFlyerRPC loads AppsFlyerLib through @rpath; /usr/lib/swift resolves inside
+			// the SDK and holds the OS Swift libraries.
+			PublicAdditionalFrameworks.Add(new Framework("AppsFlyerRPC", "../ThirdParty/iOS/AppsFlyerRPC.xcframework.zip", null, bCopyFramework: true));
+			PublicAdditionalFrameworks.Add(new Framework("AppsFlyerLib", "../ThirdParty/iOS/AppsFlyerLib.xcframework.zip", null, bCopyFramework: true));
+			PublicSystemLibraryPaths.Add("/usr/lib/swift");
+			// FIOSCoreDelegates::OnOpenURL for deep links.
+			PrivateDependencyModuleNames.Add("ApplicationCore");
+			// Private/RpcUnreal/IOS/AppsFlyerUnrealRpcBridge.swift sees AppsFlyerRPCBridge through
+			// this header. C++ declares the Swift class by hand (AppsFlyerIOSTransport.cpp) rather
+			// than including the UBT-generated AppsFlyerSDK-Swift.h, which UE 5.7 never regenerates.
+			SwiftInteropHeader = Path.Combine(ModuleDirectory, "Private/RpcUnreal/IOS/AppsFlyerRpcSwiftInterop.h");
+
+			PublicFrameworks.AddRange(
+				new string[]
+				{
+					"AdSupport",
+					"AdServices",
+					"AppTrackingTransparency",
+					"CoreTelephony",
+					"Security",
+					"StoreKit",
+					"SystemConfiguration",
+					"CFNetwork"
 				}
 			);
 
-			PublicAdditionalFrameworks.Add(
-			    new Framework(
-			        "AppsFlyerLib",
-			        "../ThirdParty/iOS/AppsFlyerLib.embeddedframework.zip"
-			    )
-			);
-
-			PublicFrameworks.AddRange(
-			    new string[]
-			{
-				"AdSupport",
-				"iAd",
-				"CoreTelephony",
-				"Security",
-				"SystemConfiguration",
-				"CFNetwork"
-			}
-			);
-
-			//UPL
+			// Unreal Plugin Language
 			string PluginPath = Utils.MakePathRelativeTo(ModuleDirectory, Target.RelativeEnginePath);
 			AdditionalPropertiesForReceipt.Add("IOSPlugin", Path.Combine(PluginPath, "AppsFlyer_UPL_IOS.xml"));
 		}
@@ -58,12 +63,6 @@ public class AppsFlyerSDK : ModuleRules
 			// JNI
 			PublicIncludePathModuleNames.Add("Launch");
 		}
-	}
-
-	private static string GetSwiftStandardLibraryLinkPath(string PlatformPath)
-	{
-		string XcodeRoot = Utils.RunLocalProcessAndReturnStdOut("/usr/bin/xcode-select", "--print-path");
-		return  $"{XcodeRoot}/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift/{PlatformPath}";
 	}
 }
 }

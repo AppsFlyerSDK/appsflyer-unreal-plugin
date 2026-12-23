@@ -1,134 +1,93 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    AppsFlyer SDK 7 for Android.
+    The game talks to the SDK through com.appsflyer.engine.rpc.AppsFlyerEngineRpcBridge
+    (ThirdParty/Android/appsflyer-engine-rpc-bridge.aar, built from android-bridge/).
+    Keep the versions below in sync with android-bridge/build.gradle.
+-->
 <root xmlns:android="http://schemas.android.com/apk/res/android">
+    <init>
+        <log text="AppsFlyerSDK: SDK 7 RPC bridge"/>
+    </init>
+
     <buildGradleAdditions>
         <insert>
             repositories {
                 mavenCentral()
+                // AppsFlyer Android SDK 7.1.0 and later are published only here, not on Maven Central.
+                maven { url 'https://art.af-sdk.io/android/maven/' }
             }
             dependencies {
+                implementation platform('com.appsflyer:af-android-sdk-bom:7.1.0')
+                implementation 'com.appsflyer:af-android-sdk'
+                implementation 'com.appsflyer:af-android-plugin-bridge:7.1.0'
                 implementation 'com.android.installreferrer:installreferrer:2.2'
-                implementation 'com.appsflyer:af-android-sdk:6.18.0'
-            }
-            android {
-                compileOptions {
-                    sourceCompatibility 1.8
-                    targetCompatibility 1.8
-                }
+        </insert>
+        <insertValue value="implementation files('$S(AbsPluginDir)/../ThirdParty/Android/appsflyer-engine-rpc-bridge.aar')"/>
+        <insertNewline/>
+        <insert>
             }
         </insert>
     </buildGradleAdditions>
-        <!--  optional app build.gradle additions -->
+
     <buildscriptGradleAdditions>
-    <insert>
-        repositories {
-            mavenCentral()
-        }
-    </insert>
-    </buildscriptGradleAdditions>
-    <gradleProperties>
         <insert>
-            org.gradle.jvmargs='-Dfile.encoding=UTF-8'
+            repositories {
+                mavenCentral()
+            }
         </insert>
-    </gradleProperties>
+    </buildscriptGradleAdditions>
+
     <androidManifestUpdates>
         <addPermission android:name="android.permission.INTERNET" />
         <addPermission android:name="android.permission.ACCESS_NETWORK_STATE" />
     </androidManifestUpdates>
+
+    <proguardAdditions>
+        <insert>
+            -keep class com.appsflyer.engine.rpc.AppsFlyerEngineRpcBridge {
+                public static *** executeRpcBlocking(java.lang.String);
+                public static *** onActivityCreated(android.app.Activity);
+                public static *** onActivityDestroyed(android.app.Activity);
+                public static *** forwardViewIntentIfPresent(android.content.Intent);
+                public static *** attachNativeEventSink();
+                public static *** detachNativeEventSink();
+                native &lt;methods&gt;;
+            }
+            -dontwarn com.appsflyer.**
+        </insert>
+    </proguardAdditions>
+
     <gameActivityImportAdditions>
         <insert>
-            import android.app.Application;
-            import com.appsflyer.*;
-            import com.appsflyer.internal.platform_extension.Plugin;
-            import com.appsflyer.internal.platform_extension.PluginInfo;
-            import java.util.HashMap;
-            import java.util.Map;
+            import com.appsflyer.engine.rpc.AppsFlyerEngineRpcBridge;
         </insert>
     </gameActivityImportAdditions>
-    <gameActivityClassAdditions>
+
+    <!-- Before super.onCreate, so the SDK has a context before the engine can send the first call. -->
+    <gameActivityOnCreateBeginningAdditions>
         <insert>
-            private String afKey;
-
-            public void afStart(String key, boolean isDebug) {
-                afKey = key;
-                AppsFlyerLib appsflyer = AppsFlyerLib.getInstance();
-                appsflyer.setDebugLog(isDebug);
-                appsflyer.init(key, new AppsFlyer2dXConversionCallback(), this)
-                        .start(this);
-            }
-
-            public void afSetCustomerUserId(String id) {
-                AppsFlyerLib.getInstance().setCustomerUserId(id);
-            }
-
-            public void afStartLaunch() {
-                AppsFlyerLib.getInstance().start(this, afKey);
-            }
-
-            public void afLogEvent(String eventName, Map&lt;String, Object&gt; eventValues) {
-                AppsFlyerLib.getInstance().logEvent(this, eventName, eventValues);
-            }
-
-            public void afLogAdRevenue(String monetizationNetwork, String mediationNetworkName, String currencyIso4217Code, double revenue, Map&lt;String, Object&gt; additionalParameters) {
-                com.appsflyer.MediationNetwork mediationNetwork = com.appsflyer.MediationNetwork.CUSTOM_MEDIATION;
-                for (com.appsflyer.MediationNetwork mn : com.appsflyer.MediationNetwork.values()) {
-                    if (mn.getValue().equals(mediationNetworkName)) {
-                        mediationNetwork = mn;
-                        break;
-                    }
-                }
-                com.appsflyer.AFAdRevenueData adRevenueData = new com.appsflyer.AFAdRevenueData(monetizationNetwork, mediationNetwork, currencyIso4217Code, revenue);
-                AppsFlyerLib.getInstance().logAdRevenue(adRevenueData, additionalParameters);
-            }
-
-            public String afGetAppsFlyerUID() {
-                return AppsFlyerLib.getInstance().getAppsFlyerUID(this);
-            }
-
-            public void afSetAdditionalData(Map&lt;String, Object&gt; customData) {
-                AppsFlyerLib.getInstance().setAdditionalData(customData);
-            }
-
-            public void afSetPluginInfo(String pluginVersion, String engineVersion) {
-                
-                Map&lt;String, String&gt; additionalData = new HashMap&lt;String,String&gt;();
-                additionalData.put("engine_version", engineVersion);
-
-                PluginInfo pluginInfo = new PluginInfo(Plugin.UNREAL, pluginVersion, additionalData);
-                AppsFlyerLib.getInstance().setPluginInfo(pluginInfo);   
-            }
-
-            public void afEnableTCFDataCollection(boolean isTCFDataCollectionEnabled) {
-                AppsFlyerLib.getInstance().enableTCFDataCollection(isTCFDataCollectionEnabled);
-            }
-
-            public void afDisableAppSetId() {
-                AppsFlyerLib.getInstance().disableAppSetId();
-            }
-
-            // Deprecated
-            public void afSetConsentData(boolean isGDPR, boolean hasConsentForDataUsage, boolean hasConsentForAdsPersonalization) {
-                AppsFlyerConsent consent;
-                if (isGDPR == true) {
-                    consent = AppsFlyerConsent.forGDPRUser(hasConsentForDataUsage, hasConsentForAdsPersonalization);
-                } else {
-                    consent = AppsFlyerConsent.forNonGDPRUser();
-                }
-                   
-                AppsFlyerLib.getInstance().setConsentData(consent);
-            }
-
-            public void appsflyer_set_consent_v2(Boolean isUserSubjectToGDPR,
-                                                 Boolean hasConsentForDataUsage,
-                                                 Boolean hasConsentForAdsPersonalization,
-                                                 Boolean hasConsentForAdStorage) {
-                AppsFlyerConsent consent = new AppsFlyerConsent(
-                    isUserSubjectToGDPR,
-                    hasConsentForDataUsage,
-                    hasConsentForAdsPersonalization,
-                    hasConsentForAdStorage
-                );
-
-                AppsFlyerLib.getInstance().setConsentData(consent);
-            }
+            AppsFlyerEngineRpcBridge.onActivityCreated(this);
         </insert>
-    </gameActivityClassAdditions>
+    </gameActivityOnCreateBeginningAdditions>
+
+    <!-- Cold start from a deep link. -->
+    <gameActivityOnCreateAdditions>
+        <insert>
+            AppsFlyerEngineRpcBridge.forwardViewIntentIfPresent(getIntent());
+        </insert>
+    </gameActivityOnCreateAdditions>
+
+    <!-- Warm start from a deep link. GameActivity has already called setIntent(newIntent). -->
+    <gameActivityOnNewIntentAdditions>
+        <insert>
+            AppsFlyerEngineRpcBridge.forwardViewIntentIfPresent(newIntent);
+        </insert>
+    </gameActivityOnNewIntentAdditions>
+
+    <gameActivityOnDestroyAdditions>
+        <insert>
+            AppsFlyerEngineRpcBridge.onActivityDestroyed(this);
+        </insert>
+    </gameActivityOnDestroyAdditions>
 </root>

@@ -1,0 +1,9 @@
+{
+  "plugin": "unreal",
+  "pluginVersion": "7.1.0",
+  "iosRpcVersion": "7.1.0",
+  "iosFrameworkVersion": "7.1.0",
+  "androidSdkBomVersion": "7.1.0",
+  "androidRpcVersion": "7.1.0",
+  "rpcSchemaVersion": "1.3.1"
+}

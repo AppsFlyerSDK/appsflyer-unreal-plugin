@@ -1,0 +1,629 @@
+{
+  "_meta": {
+    "plan_id": "unreal-e2e",
+    "plugin": "unreal",
+    "version": "1.0.0",
+    "description": "End-to-end test plan for the AppsFlyer Unreal plugin (SDK 7 RPC). The Demo runs Source/Demo/AfQa/AfQaAutoRun when the build ships Content/AfQa/af-qa.env. Ported from appsflyer-cocos2dx-plugin .af-e2e/test-plan.json; covers E2E-001..E2E-006 plus logAdRevenue and setConsentData.",
+    "platforms": [
+      "android",
+      "ios"
+    ],
+    "schema_version": "1.0.0",
+    "tooling_contract_ref": "E2E-001, E2E-002, E2E-003, E2E-004, E2E-005, E2E-006"
+  },
+  "config": {
+    "android": {
+      "package_name": "com.appsflyer.UnrealDemo",
+      "activity": "com.epicgames.unreal.SplashActivity",
+      "apk_path": "UE_5.1_Demo/Demo/Saved/Packages/Android/Demo-arm64.apk",
+      "build_cmd": "./scripts/ue-build-e2e.sh android"
+    },
+    "ios": {
+      "bundle_id": "com.appsflyer.UnrealDemo",
+      "app_path": "UE_5.1_Demo/Demo/Saved/Packages/IOS/Demo.app",
+      "build_cmd": "./scripts/ue-build-e2e.sh ios"
+    }
+  },
+  "phases": [
+    {
+      "id": "phase_1",
+      "name": "Cold launch coverage",
+      "scenario_ref": "E2E-001",
+      "description": "Fresh install. Validate SDK startup, pre/post-start APIs, three auto-launched events with HTTP 200, and all standard callbacks.",
+      "requires_fresh_install": true,
+      "wait_after_launch_sec": 240,
+      "checks": [
+        {
+          "id": "sdk_started",
+          "description": "startSDK returns SUCCESS",
+          "type": "log_contains",
+          "pattern": "[AF_QA][start] result: SUCCESS",
+          "fail_action": "abort"
+        },
+        {
+          "id": "is_first_launch_true",
+          "description": "onInstallConversionData fires with is_first_launch=true",
+          "type": "log_contains",
+          "pattern": "[AF_QA][CALLBACK][onInstallConversionData]",
+          "payload_check": {
+            "field": "is_first_launch",
+            "expected": "true"
+          },
+          "fail_action": "abort"
+        },
+        {
+          "id": "pre_start_apis_complete",
+          "description": "Pre-start auto APIs ran",
+          "type": "log_contains",
+          "pattern": "[AF_QA][AUTO_APIS] --- Pre-start auto APIs complete ---",
+          "fail_action": "fail"
+        },
+        {
+          "id": "post_start_apis_complete",
+          "description": "Post-start auto APIs ran",
+          "type": "log_contains",
+          "pattern": "[AF_QA][AUTO_APIS] --- Post-start auto APIs complete ---",
+          "fail_action": "fail"
+        },
+        {
+          "id": "get_sdk_version",
+          "description": "getSDKVersion returns a value",
+          "type": "log_contains",
+          "pattern": "[AF_QA][getSDKVersion] result:",
+          "fail_action": "fail"
+        },
+        {
+          "id": "get_appsflyer_uid",
+          "description": "getAppsFlyerUID returns a value",
+          "type": "log_contains",
+          "pattern": "[AF_QA][getAppsFlyerUID] result:",
+          "fail_action": "fail"
+        },
+        {
+          "id": "event_qa_demo_launch",
+          "description": "qa_demo_launch event fires",
+          "type": "log_contains",
+          "pattern": "[AF_QA][logEvent(qa_demo_launch)] result:",
+          "fail_action": "fail"
+        },
+        {
+          "id": "event_af_purchase",
+          "description": "af_purchase event fires",
+          "type": "log_contains",
+          "pattern": "[AF_QA][logEvent: af_purchase sent] result:",
+          "fail_action": "fail"
+        },
+        {
+          "id": "event_af_content_view",
+          "description": "af_content_view event fires",
+          "type": "log_contains",
+          "pattern": "[AF_QA][logEvent: af_content_view sent] result:",
+          "fail_action": "fail"
+        },
+        {
+          "id": "http_200_count",
+          "description": "At least 3 HTTP 200 responses from AppsFlyer servers",
+          "type": "count_matches",
+          "pattern": "response code:\\s*200(\\s*OK)?|response_status=200",
+          "minimum": 3,
+          "fail_action": "fail",
+          "platforms": [
+            "android"
+          ]
+        },
+        {
+          "id": "http_200_count_ios",
+          "description": "At least 3 auto-launched events report RPC SUCCESS (iOS log proxy for HTTP 200)",
+          "type": "count_matches",
+          "pattern": "\\[AF_QA\\]\\[logEvent\\(qa_demo_launch\\)\\] result: SUCCESS|\\[AF_QA\\]\\[logEvent: af_purchase sent\\] result: SUCCESS|\\[AF_QA\\]\\[logEvent: af_content_view sent\\] result: SUCCESS",
+          "minimum": 3,
+          "fail_action": "fail",
+          "platforms": [
+            "ios"
+          ]
+        },
+        {
+          "id": "on_deep_linking_callback",
+          "description": "onDeepLinking callback fires (NOT_FOUND expected on clean launch)",
+          "type": "log_contains",
+          "pattern": "[AF_QA][CALLBACK][onDeepLinking]",
+          "fail_action": "fail"
+        },
+        {
+          "id": "set_consent_data",
+          "description": "setConsentData accepted before start",
+          "type": "log_contains",
+          "pattern": "[AF_QA][setConsentData] result: SUCCESS",
+          "fail_action": "fail"
+        },
+        {
+          "id": "log_ad_revenue",
+          "description": "logAdRevenue succeeds after start",
+          "type": "log_contains",
+          "pattern": "[AF_QA][logAdRevenue] result: SUCCESS",
+          "fail_action": "fail"
+        },
+        {
+          "id": "lane_probe_complete",
+          "description": "P2-10 worker lane probe ran (timings in [AF_QA][lanes] lines)",
+          "type": "log_contains",
+          "pattern": "[AF_QA][lanes] --- Lane probe complete ---",
+          "fail_action": "fail"
+        },
+        {
+          "id": "auto_run_complete",
+          "description": "Auto-run reached its last step",
+          "type": "log_contains",
+          "pattern": "[AF_QA][AUTO_APIS] --- Auto run complete ---",
+          "fail_action": "fail"
+        },
+        {
+          "id": "no_fatal_errors",
+          "description": "No fatal exceptions or SDK start errors in logs",
+          "type": "absent",
+          "patterns": [
+            "Fatal Exception",
+            "FATAL",
+            "[AF_QA][start] error:",
+            "response code:4",
+            "response code:5",
+            "[AF_QA][init] error:",
+            "[AF_QA][CONFIG]"
+          ],
+          "ignore_http_urls": ["validate-and-log"],
+          "fail_action": "fail"
+        }
+      ]
+    },
+    {
+      "id": "phase_2",
+      "name": "Background deep link",
+      "scenario_ref": "E2E-002",
+      "description": "App is brought down after Phase 1 SDK start; the deep-link URL re-launches it. On Android the app is sent to the background by starting the default launcher (`ACTION_MAIN` + `CATEGORY_HOME`) with **2s on-device dwell** in one `adb shell` compound \u2014 then re-entered via VIEW intent. On iOS the app is terminated with **`ios_terminate_app (simctl or devicectl)` then `sleep 2` on the same shell line** (runner `eval`) so the process fully tears down before `-deepLinkURL` relaunch; avoids a separate host-only `sleep` that can race the trigger. Same SDK pipeline as a real custom-scheme open without iOS 17/18-simulator's `simctl openurl` confirmation prompt. Both paths fire onDeepLinking with Status.FOUND.",
+      "requires_fresh_install": false,
+      "wait_after_trigger_sec": 60,
+      "wait_after_trigger_poll_sec": 5,
+      "deep_link_url": "demo://deeplink?deep_link_value=qa_deeplink_bg&af_sub1=background_test&pid=testmedia&c=deeplink_test",
+      "pre_actions": {
+        "android": [
+          "adb shell \"am start -a android.intent.action.MAIN -c android.intent.category.HOME && sleep 2\""
+        ],
+        "ios": [
+          "ios_terminate_app && sleep 2"
+        ]
+      },
+      "trigger": {
+        "android": "adb shell am start -W -a android.intent.action.VIEW -d \"{{DEEP_LINK_URL}}\"",
+        "ios": "xcrun simctl launch {{UDID}} {{BUNDLE_ID}} -deepLinkURL \"{{DEEP_LINK_URL}}\""
+      },
+      "checks": [
+        {
+          "id": "deeplink_found",
+          "description": "onDeepLinking fires with Status.FOUND",
+          "type": "log_contains",
+          "pattern": "status=FOUND",
+          "fail_action": "fail"
+        },
+        {
+          "id": "deeplink_value_bg",
+          "description": "deepLinkValue matches qa_deeplink_bg",
+          "type": "log_contains",
+          "pattern": "deep_link_value=qa_deeplink_bg",
+          "fail_action": "fail"
+        },
+        {
+          "id": "no_fatal_errors",
+          "description": "No fatal exceptions after deep link",
+          "type": "absent",
+          "patterns": [
+            "Fatal Exception",
+            "FATAL"
+          ],
+          "fail_action": "fail"
+        }
+      ]
+    },
+    {
+      "id": "phase_3",
+      "name": "Foreground deep link",
+      "scenario_ref": "E2E-003",
+      "description": "Fresh install. App is in foreground after SDK start. On Android a brief switch to the default launcher (`ACTION_MAIN` + `CATEGORY_HOME`) triggers `onPause` without killing the process; the same **2 second on-device dwell** as E2E phase_2 (gesture-navigation friendly) runs before the VIEW deep-link intent brings the app back. On iOS **`ios_terminate_app (simctl or devicectl)` + `sleep 2`** on one shell line (same as phase_2), then `-deepLinkURL` relaunch; `simctl openurl` against a running simulator still triggers the 'Open in <App>?' prompt. The foreground-vs-killed distinction is Android-only. Both paths fire onDeepLinking with Status.FOUND.",
+      "requires_fresh_install": true,
+      "wait_after_launch_sec": 240,
+      "wait_after_trigger_sec": 60,
+      "wait_after_trigger_poll_sec": 5,
+      "deep_link_url": "demo://deeplink?deep_link_value=qa_deeplink_fg&af_sub1=foreground_test&pid=testmedia&c=deeplink_test",
+      "pre_actions": {
+        "android": [
+          "adb shell \"am start -a android.intent.action.MAIN -c android.intent.category.HOME && sleep 2\""
+        ],
+        "ios": [
+          "ios_terminate_app && sleep 2"
+        ]
+      },
+      "trigger": {
+        "android": "adb shell am start -W -a android.intent.action.VIEW -d \"{{DEEP_LINK_URL}}\"",
+        "ios": "xcrun simctl launch {{UDID}} {{BUNDLE_ID}} -deepLinkURL \"{{DEEP_LINK_URL}}\""
+      },
+      "checks": [
+        {
+          "id": "sdk_started",
+          "description": "startSDK returns SUCCESS on fresh install",
+          "type": "log_contains",
+          "pattern": "[AF_QA][start] result: SUCCESS",
+          "fail_action": "abort"
+        },
+        {
+          "id": "is_first_launch_true",
+          "description": "onInstallConversionData fires with is_first_launch=true before deep link",
+          "type": "log_contains",
+          "pattern": "[AF_QA][CALLBACK][onInstallConversionData]",
+          "payload_check": {
+            "field": "is_first_launch",
+            "expected": "true"
+          },
+          "fail_action": "abort"
+        },
+        {
+          "id": "deeplink_found_fg",
+          "description": "onDeepLinking fires with Status.FOUND after foreground deep link",
+          "type": "log_contains",
+          "pattern": "status=FOUND",
+          "fail_action": "fail"
+        },
+        {
+          "id": "deeplink_value_fg",
+          "description": "deepLinkValue matches qa_deeplink_fg",
+          "type": "log_contains",
+          "pattern": "deep_link_value=qa_deeplink_fg",
+          "fail_action": "fail"
+        },
+        {
+          "id": "no_fatal_errors",
+          "description": "No fatal exceptions",
+          "type": "absent",
+          "patterns": [
+            "Fatal Exception",
+            "FATAL"
+          ],
+          "fail_action": "fail"
+        }
+      ]
+    },
+    {
+      "id": "phase_4",
+      "name": "Custom in-app event with parameters",
+      "scenario_ref": "E2E-004",
+      "description": "Verifies the custom logEvent with multi-type parameters (string, number, nested map) fired by the example app's auto-run after cold launch. Covers E2E-004.",
+      "requires_fresh_install": false,
+      "wait_after_trigger_sec": 5,
+      "checks": [
+        {
+          "id": "custom_event_logged",
+          "description": "logEvent invocation with name and full param map is logged",
+          "type": "log_contains",
+          "pattern": "[AF_QA][logEvent] name=qa_custom_purchase",
+          "fail_action": "fail"
+        },
+        {
+          "id": "param_revenue_present",
+          "description": "Revenue parameter present in serialized payload",
+          "type": "log_contains",
+          "pattern": "af_revenue",
+          "fail_action": "fail"
+        },
+        {
+          "id": "param_currency_present",
+          "description": "Currency parameter present",
+          "type": "log_contains",
+          "pattern": "af_currency",
+          "fail_action": "fail"
+        },
+        {
+          "id": "param_nested_metadata",
+          "description": "Nested metadata map preserved in payload",
+          "type": "log_contains",
+          "pattern": "metadata",
+          "fail_action": "fail"
+        },
+        {
+          "id": "custom_event_http_200",
+          "description": "Custom event request returns HTTP 200",
+          "type": "count_matches",
+          "pattern": "response code:\\s*200(\\s*OK)?|response_status=200",
+          "minimum": 1,
+          "fail_action": "fail",
+          "platforms": [
+            "android"
+          ]
+        },
+        {
+          "id": "custom_event_rpc_ok_ios",
+          "description": "Custom purchase event logged without error (iOS HTTP proxy)",
+          "type": "log_contains",
+          "pattern": "name=qa_custom_purchase payload=",
+          "fail_action": "fail",
+          "platforms": [
+            "ios"
+          ]
+        },
+        {
+          "id": "no_log_event_error",
+          "description": "No logEvent error reported",
+          "type": "absent",
+          "patterns": [
+            "[AF_QA][logEvent] error:"
+          ],
+          "fail_action": "fail"
+        }
+      ]
+    },
+    {
+      "id": "phase_5",
+      "name": "Identity APIs round-trip",
+      "scenario_ref": "E2E-005",
+      "description": "Sets customer user id, currency code, and additional data before start. Verifies readback and propagation into a post-start event payload. Covers E2E-005.",
+      "requires_fresh_install": true,
+      "wait_after_launch_sec": 240,
+      "wait_after_trigger_sec": 5,
+      "checks": [
+        {
+          "id": "set_customer_user_id_logged",
+          "description": "setCustomerUserId readback present",
+          "type": "log_contains",
+          "pattern": "[AF_QA][setCustomerUserId] result: e2e_user_42",
+          "fail_action": "fail"
+        },
+        {
+          "id": "set_currency_code_logged",
+          "description": "setCurrencyCode readback present",
+          "type": "log_contains",
+          "pattern": "[AF_QA][setCurrencyCode] result: EUR",
+          "fail_action": "fail"
+        },
+        {
+          "id": "set_additional_data_logged",
+          "description": "setAdditionalData echoes its keys",
+          "type": "log_contains",
+          "pattern": "[AF_QA][setAdditionalData]",
+          "fail_action": "fail"
+        },
+        {
+          "id": "user_id_in_payload",
+          "description": "Post-start event payload carries customer_user_id",
+          "type": "regex_match",
+          "pattern": "customer_user_id[ =:]+e2e_user_42",
+          "fail_action": "fail"
+        },
+        {
+          "id": "additional_data_in_payload",
+          "description": "Post-start event payload contains additional data tenant key",
+          "type": "log_contains",
+          "pattern": "tenant",
+          "fail_action": "fail"
+        },
+        {
+          "id": "is_first_launch_true",
+          "description": "Install conversion still fires with is_first_launch=true",
+          "type": "log_contains",
+          "pattern": "[AF_QA][CALLBACK][onInstallConversionData]",
+          "payload_check": {
+            "field": "is_first_launch",
+            "expected": "true"
+          },
+          "fail_action": "fail"
+        },
+        {
+          "id": "identity_event_http_200",
+          "description": "Identity check event receives HTTP 200",
+          "type": "count_matches",
+          "pattern": "response code:\\s*200(\\s*OK)?|response_status=200",
+          "minimum": 1,
+          "fail_action": "fail",
+          "platforms": [
+            "android"
+          ]
+        },
+        {
+          "id": "identity_event_rpc_ok_ios",
+          "description": "Identity check event logged without error (iOS HTTP proxy)",
+          "type": "log_contains",
+          "pattern": "name=qa_identity_check payload=",
+          "fail_action": "fail",
+          "platforms": [
+            "ios"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "phase_6",
+      "name": "Consent / SDK stop toggle",
+      "scenario_ref": "E2E-006",
+      "description": "Auto-run dispatches stop(true), qa_suppressed (awaitResponse=false), stop(false), then qa_resumed (awaitResponse=true), back to back. Verifies the privacy kill switch. Covers E2E-006. Android reads the SDK's own logcat: the SDK builds a request body ('preparing data') only for a request it sends, so no request body may name qa_suppressed, also after stop(false). iOS device logs carry no SDK request lines, so iOS keeps the RPC-level checks.",
+      "requires_fresh_install": false,
+      "wait_after_trigger_sec": 5,
+      "checks": [
+        {
+          "id": "stop_true_logged",
+          "description": "stop(true) readback present",
+          "type": "log_contains",
+          "pattern": "[AF_QA][stop] result: true",
+          "fail_action": "fail"
+        },
+        {
+          "id": "stop_false_logged",
+          "description": "stop(false) readback present",
+          "type": "log_contains",
+          "pattern": "[AF_QA][stop] result: false",
+          "fail_action": "fail"
+        },
+        {
+          "id": "sdk_stop_cycle_in_logcat",
+          "description": "SDK logcat covers the stop cycle (otherwise suppressed_event_not_sent would pass on an empty log)",
+          "type": "count_matches",
+          "pattern": "\\[Plugin Bridge\\] RPC execute: stop",
+          "minimum": 2,
+          "fail_action": "fail",
+          "platforms": [
+            "android"
+          ]
+        },
+        {
+          "id": "suppressed_event_not_sent",
+          "description": "Event logged while stopped is never sent, also not after stop(false): no request body names qa_suppressed (warning only: Android SDK bug DELIVERY-139540)",
+          "type": "absent",
+          "patterns": [
+            "\"eventName\":\"qa_suppressed\""
+          ],
+          "fail_action": "warn",
+          "platforms": [
+            "android"
+          ]
+        },
+        {
+          "id": "resumed_event_http_200",
+          "description": "After stop(false), af_qa_resumed produces HTTP 200",
+          "type": "count_matches",
+          "pattern": "response code:\\s*200(\\s*OK)?|response_status=200",
+          "minimum": 1,
+          "fail_action": "fail",
+          "platforms": [
+            "android"
+          ]
+        },
+        {
+          "id": "resumed_event_rpc_ok_ios",
+          "description": "After stop(false), af_qa_resumed RPC SUCCESS (iOS HTTP proxy)",
+          "type": "log_contains",
+          "pattern": "name=qa_resumed result: SUCCESS",
+          "fail_action": "fail",
+          "platforms": [
+            "ios"
+          ]
+        },
+        {
+          "id": "no_fatal_errors",
+          "description": "No fatal exceptions across the stop/start cycle",
+          "type": "absent",
+          "patterns": [
+            "Fatal Exception",
+            "FATAL"
+          ],
+          "fail_action": "fail"
+        }
+      ]
+    },
+    {
+      "id": "phase_7",
+      "name": "Manual deferred deep linking",
+      "scenario_ref": "E2E-007",
+      "description": "Fresh install launched with the QA mode ddl_manual (Android intent extra / iOS launch argument afQaMode). The auto-run calls disableAutomaticDeferredDeepLink before init, starts the SDK, waits 8 s with no onDeepLinking, then calls performDeferredDeepLinking and waits for onDeepLinking (NOT_FOUND for an organic install). Covers the SDK 7.1.0 manual DDL API end to end. Android also checks that the SDK ran its DDL request.",
+      "requires_fresh_install": true,
+      "launch_mode": "ddl_manual",
+      "wait_after_launch_sec": 240,
+      "wait_after_trigger_sec": 5,
+      "checks": [
+        {
+          "id": "ddl_mode_set",
+          "description": "The app got launch mode ddl_manual",
+          "type": "log_contains",
+          "pattern": "[AF_QA][AUTO_APIS] launch mode: ddl_manual",
+          "fail_action": "fail"
+        },
+        {
+          "id": "ddl_disabled",
+          "description": "disableAutomaticDeferredDeepLink succeeds before init",
+          "type": "log_contains",
+          "pattern": "[AF_QA][disableAutomaticDeferredDeepLink] result: SUCCESS",
+          "fail_action": "fail"
+        },
+        {
+          "id": "ddl_sdk_started",
+          "description": "start succeeds",
+          "type": "log_contains",
+          "pattern": "[AF_QA][start] result: SUCCESS",
+          "fail_action": "fail"
+        },
+        {
+          "id": "ddl_no_automatic_lookup",
+          "description": "No onDeepLinking in the 8 s after start: the automatic lookup is off",
+          "type": "log_contains",
+          "pattern": "[AF_QA][ddl] callbacks before perform: 0",
+          "fail_action": "fail"
+        },
+        {
+          "id": "ddl_perform_ok",
+          "description": "performDeferredDeepLinking succeeds",
+          "type": "log_contains",
+          "pattern": "[AF_QA][performDeferredDeepLinking] result: SUCCESS",
+          "fail_action": "fail"
+        },
+        {
+          "id": "ddl_callback_after_perform",
+          "description": "onDeepLinking arrives after performDeferredDeepLinking",
+          "type": "log_contains",
+          "pattern": "[AF_QA][ddl] onDeepLinking after perform: status=",
+          "fail_action": "fail"
+        },
+        {
+          "id": "ddl_waits_for_perform",
+          "description": "The SDK holds the deferred deep-link request until performDeferredDeepLinking",
+          "type": "log_contains",
+          "pattern": "[DDL] The deferred deeplink request waits for performDeferredDeepLinking()",
+          "fail_action": "fail",
+          "platforms": [
+            "android"
+          ]
+        },
+        {
+          "id": "ddl_sent_on_perform",
+          "description": "performDeferredDeepLinking makes the SDK send the request",
+          "type": "log_contains",
+          "pattern": "[DDL] performDeferredDeepLinking() sends the deferred deeplink request",
+          "fail_action": "fail",
+          "platforms": [
+            "android"
+          ]
+        },
+        {
+          "id": "ddl_request_in_logcat",
+          "description": "The SDK ran its DDL request",
+          "type": "log_contains",
+          "pattern": "DLSDK-DdlSdk",
+          "fail_action": "fail",
+          "platforms": [
+            "android"
+          ]
+        },
+        {
+          "id": "ddl_auto_run_complete",
+          "description": "Auto-run reached its last step",
+          "type": "log_contains",
+          "pattern": "[AF_QA][AUTO_APIS] --- Auto run complete ---",
+          "fail_action": "fail"
+        },
+        {
+          "id": "ddl_no_fatal_errors",
+          "description": "No fatal errors or failed calls",
+          "type": "absent",
+          "patterns": [
+            "Fatal Exception",
+            "FATAL",
+            "[AF_QA][start] error:",
+            "[AF_QA][init] error:",
+            "[AF_QA][disableAutomaticDeferredDeepLink] error:",
+            "[AF_QA][performDeferredDeepLinking] error:",
+            "[AF_QA][ddl] no onDeepLinking",
+            "[AF_QA][CONFIG]"
+          ],
+          "fail_action": "fail"
+        }
+      ]
+    }
+  ],
+  "report": {
+    "output_dir": ".af-e2e/reports/",
+    "format": "json"
+  }
+}

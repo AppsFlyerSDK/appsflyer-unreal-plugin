@@ -7,42 +7,147 @@ hidden: true
 slug: ue-integration
 ---
 
-# Setup
+# Integration
 
-Follow these steps to integrate the AppsFlyer Unreal Engine plugin into your app:
+The plugin does not start the AppsFlyer SDK. Your game owns the setup: it registers the listeners, passes the dev key to `init` and calls `start`. Run the setup once per launch, on Android and iOS.
 
-1. Open **Settings** > **Project Settings...** and locate **AppsFlyer** under the **Plugins** section.
+## Where to run it
 
-<img src="https://files.readme.io/bd168b6d3995208a72a0e3845b7e640d7cef8c6ba946c12952b73b9ca02b631a-1-Locate-AppsFlyer-SDK.png"  width="559"/>
+Run it after the engine has started, for example in your `UGameInstance::Init` override or in the **Event Init** of your Game Instance Blueprint. Not from a game module's `StartupModule`: in a monolithic build it can run before the plugin is ready, and the calls fail with `not_started`.
 
-2. Setup the plugin:
--   **AppsFlyer Dev Key** - Obtain the Devkey from the AppsFlyer Dashboard in the App Settings section.
--   **Apple App ID** - Obtain the app ID from the iTunes store (without the `id` prefix)
--   **Is debug** - Once enabled, the AppsFlyer SDK will print detailed information to the log. Please make sure this is turned off before publishing the app to production. 
--   **Currency Code (only iOS)** - Set the app currency.
--   **Disable SKAdNetwork (Only iOS)** - Disable SKAdNetwork activity in the SDK.
--   **Automatically start the AppsFlyer SDK** - When set to `true`, the SDK start() API is triggered immediately after init and the session is reported automatically (before Blueprint events). When set to `false`, it's the developer's responsibility to call the start API from the Blueprint. See [here](#automatically-starting-the-sdk) for more details. 
--   **Instruct the SDK to collect the TCF data from the device** - When set to `true`, the SDK will attempt to fetch the TCF string from the device. This should typically be set if the app is integrating a CMP and would like the SDK to collect the user’s consent information from the CMP automatically.
+## Setup order
 
-<img src="https://files.readme.io/168b339eda296f1c0601deca373eb3ebab02ac82c4f91dbba6156094f26fe7f2-2-Plugin-settings.png" width="869"/>
+The calls reach the SDK in the order you make them, so make them in this order:
 
+1. **Listeners**: conversion data and deep links, so no early event is missed.
+2. **Settings the SDK reads at init or sends with the first request**: for example `enableDebug`, `setCustomerUserId`, `setConsentData` or `enableTCFDataCollection`, `setCurrencyCode`, `disableAppSetId` (Android), `setDisableSKAdNetwork` (iOS), `disableAutomaticDeferredDeepLink`.
+3. **`init`** with the dev key, and the Apple app ID on iOS.
+4. **Session-ready listener**, which calls `start`. Register it from the `init` completion: on iOS the SDK stops the app if this listener is registered before `init` has set the dev key and the Apple app ID. Then check `isSessionReady`, in case the session became ready before the listener was in place.
 
-## Automatically Starting the SDK
+```cpp
+#include "AppsFlyerRpcHelpers.h"
+#include "Generated/AppsFlyerApi.h"
+#include "Misc/CoreDelegates.h"
 
-The **Automatically start the AppsFlyer SDK** setting determines whether the AppsFlyer SDK should **automatically start sending data** when the application launches.
+namespace
+{
+	// The session-ready listener and the IsSessionReady check below can both fire for the same
+	// session: start once per foreground cycle.
+	bool bStartRequested = false;
 
--   **If AutoStart is enabled (true):**
-    -   The SDK’s start method is invoked as soon as the app starts
-    -   On iOS, it also starts AppsFlyer tracking whenever the app returns to the foreground
--   **If isAutoStart is disabled (false):**
-    -   The SDK does **not** start automatically
-    -   You must manually call the SDK’s **start** method at the appropriate time in the app logic. The SDK will **not** send a session on every background-foreground transition.
+	void StartOnce()
+	{
+		if (!bStartRequested)
+		{
+			bStartRequested = true;
+			FAppsFlyerApi::Start();
+		}
+	}
+}
 
-#### When should this be toggled off?
+void UMyGameInstance::Init()
+{
+	Super::Init();
 
-- When the app needs to perform some actions before starting the AppsFlyer the SDK, the feature should be toggled off. 
-- Examples: 
-	- Displaying the App Tracking Transparency prompt to the user on iOS and instructing the SDK to wait with sending the install request using the `waitForATTUserAuthorizationWithTimeoutInterval` API. 
-	- Collecting consent from the user and setting it into the SDK using `SetConsentData` .
-	- Collecting the Customer User ID and sending it with the install request using the `setCustomerUserId` API.
+	// Allow the next start when the app goes to the background.
+	FCoreDelegates::ApplicationWillEnterBackgroundDelegate.AddLambda([]() { bStartRequested = false; });
 
+	// 1. Listeners.
+	FAppsFlyerApi::RegisterConversionListener(
+		[](const FAppsFlyerCallbackPayload& Data) {
+			const FString Status = Data.Data.FindRef(TEXT("af_status"));  // "Organic" or "Non-organic"
+		},
+		[](const FAppsFlyerCallbackPayload& Error) { /* Error.Data["error"] */ });
+	FAppsFlyerApi::RegisterDeepLinkListener([](const FAppsFlyerCallbackPayload& Payload) {
+		const FAppsFlyerDeepLinkResult DeepLink = UAppsFlyerRpcHelpers::ParseDeepLinkResult(Payload);
+		if (DeepLink.Status == EAppsFlyerDeepLinkStatus::Found)
+		{
+			const FString Value = DeepLink.DeepLink.FindRef(TEXT("deep_link_value"));
+		}
+	});
+
+	// 2. Settings.
+#if !UE_BUILD_SHIPPING
+	FAppsFlyerApi::EnableDebug(true);
+#endif
+
+	// 3. init.
+	FAppsFlyerInitParams Params;
+	Params.DevKey = TEXT("<your dev key>");
+#if PLATFORM_IOS
+	Params.SetAppId(TEXT("123456789"));  // Apple app ID, digits only
+#endif
+	FAppsFlyerApi::Init(Params, [](const FAppsFlyerResult& Result) {
+		if (!Result.bSuccess)
+		{
+			return;
+		}
+		// 4. start on each session-ready: after init, and on each return to the foreground.
+		FAppsFlyerApi::RegisterSessionReadyListener(
+			[](const FAppsFlyerCallbackPayload&) { StartOnce(); },
+			[](const FAppsFlyerResult&) {
+				// The session may have become ready before the listener was in place.
+				FAppsFlyerApi::IsSessionReady([](const FAppsFlyerBoolResult& Ready) {
+					if (Ready.bSuccess && Ready.Value)
+					{
+						StartOnce();
+					}
+				});
+			});
+	});
+}
+```
+
+In Blueprint, use the same nodes from **AppsFlyer | SDK 7**: **registerConversionListener**, **registerDeepLinkListener** (read the payload with **Parse Deep Link Result**), then **init (async)**, and from its **On Success** pin **registerSessionReadyListener** with **start** in its event.
+
+Listener callbacks run on the game thread. They may fire before the first level has loaded, so keep what you need in the Game Instance or a subsystem rather than in a level actor.
+
+## Before the first request
+
+`start` sends the install or session. Call it later, from the session-ready listener, when something must happen first:
+
+- On iOS, the App Tracking Transparency prompt, so the install request carries the user's answer ([iOS guide](iOS.md#app-tracking-transparency)).
+- Collecting consent and passing it with `setConsentData`.
+- Setting the customer user ID with `setCustomerUserId`, so it is sent with the install.
+
+See [SDK 7 lifecycle](SDK7-Lifecycle.md) for the full startup sequence.
+
+## Keep the dev key out of source control
+
+The plugin has no settings page. Keep the dev key wherever your project keeps other keys, for example in a config section that you read with `GConfig`:
+
+```ini
+; Config/Android/AndroidEngine.ini and Config/IOS/IOSEngine.ini, not committed
+[MyGame.AppsFlyer]
+DevKey=<your dev key>
+```
+
+```cpp
+FString DevKey;
+GConfig->GetString(TEXT("MyGame.AppsFlyer"), TEXT("DevKey"), DevKey, GEngineIni);
+```
+
+The Demo does this in `UE_5.1_Demo/Demo/Source/Demo/DemoAppsFlyerStart.cpp`.
+
+## Receive conversion data and deep links
+
+| Listener | Payload |
+| --- | --- |
+| `registerConversionListener`, success | `Data` holds the top-level members of the conversion data as strings, for example `af_status` and `media_source`. `DataJson` holds all of it. |
+| `registerConversionListener`, failure | `Data["error"]`: the error message. |
+| `registerDeepLinkListener` | Parse with `UAppsFlyerRpcHelpers::ParseDeepLinkResult` (Blueprint: **Parse Deep Link Result**): `Status` (`Found`, `NotFound`, `Error`), `Error`, and `DeepLink` (the deep link's top-level members, for example `deep_link_value`). |
+
+See [Listeners](API.md#listeners) and [Deep linking](deeplink.md) for OneLink setup.
+
+## Calling the SDK
+
+Use the **AppsFlyer | SDK 7** Blueprint nodes or `FAppsFlyerApi` in C++, for example to log in-app events:
+
+```cpp
+FAppsFlyerLogEventParams Event;
+Event.EventName = TEXT("af_level_achieved");
+Event.SetEventValues({{TEXT("af_level"), TEXT("5")}});
+FAppsFlyerApi::LogEvent(Event);
+```
+
+See the [API reference](API.md).

@@ -6,372 +6,404 @@ order: 9
 hidden: true
 slug: ue-api
 ---
+
+# API reference (SDK 7)
+
+The plugin exposes every AppsFlyer SDK 7 method twice, from one generated source:
+
+- **C++**: `FAppsFlyerApi` in `Generated/AppsFlyerApi.h`;
+- **Blueprint**: the `UAppsFlyerSDKLibrary` nodes, category **AppsFlyer | SDK 7**. A node is named after the SDK method, for example `logEvent`.
+
+Both call the native AppsFlyer SDK (Android SDK and iOS `AppsFlyerLib` 7.1.0) through the AppsFlyer RPC bridge. The [full method index](#full-method-index) lists all 80 methods and their platforms.
+
+| Related docs | |
+| --- | --- |
+| Setting up and starting the SDK | [Integration](BasicIntegration.md) |
+| Startup order, threads, foreground, shutdown | [SDK 7 lifecycle](SDK7-Lifecycle.md) |
+| OneLink and Unified Deep Linking | [Deep linking](deeplink.md) |
+| Platform setup | [Android](Android.md), [iOS](iOS.md) |
+| Migrating from plugin 6.x | [Migration guide](Migration-Guide.md) |
+| Working sample | the demo project, `UE_5.1_Demo/Demo` |
+
 ## Table of contents
 
-- [Configure](#configure)
-- [Start](#start)
-- [Log Event](#log-event)
-- [Get AppsFlyerUID](#get-appsflyeruid)
-- [Get Advertising Identifier](#get-advertising-identifier)
-- [WaitForATTUserAutorization (iOS only)](#waitForATTUserAuthorizationWithTimeoutInterval)
-- [Set Customer User Id](#set-customer-user-id)
-- [Set Consent Data](#set-consent-data)
-- [Uninstall Measurement](#uninstall-measurement)
-    - [iOS Uninstall](#ios-uninstall)
-    - [Android Uninstall](#android-uninstall)
-- [Set Additional Data](#set-additional-data)
-- [Validate And Log In App Purchase](#validate-and-log-in-app-purchase)
-- [Log Ad Revenue](#log-ad-revenue)
+- [Calling convention](#calling-convention)
+- [Results and errors](#results-and-errors)
+- [Types and enums](#types-and-enums)
+- [Start the SDK](#start-the-sdk)
+- [Listeners](#listeners)
+- [In-app events](#in-app-events)
+- [Ad revenue](#ad-revenue)
+- [Deep linking](#deep-linking)
+- [In-app purchase validation](#in-app-purchase-validation)
+- [Customer user ID and additional data](#customer-user-id-and-additional-data)
+- [Consent and privacy](#consent-and-privacy)
+- [Uninstall measurement](#uninstall-measurement)
+- [Stop and resume](#stop-and-resume)
+- [Android-only methods](#android-only-methods)
+- [iOS-only methods](#ios-only-methods)
+- [Full method index](#full-method-index)
 
+## Calling convention
 
-## Configure
+Add the module to your game's `Build.cs`. `Json` is needed only to pass nested values as `TSharedPtr<FJsonObject>`:
 
-Perform internal setup: inject plugin & engine version, read developer keys from **Project Settings**.
-See [here](BasicIntegration.md#setup) for configuration details.
-
-### C++
-
-```c++
-static void configure();
+```csharp
+PublicDependencyModuleNames.AddRange(new string[] { "AppsFlyerSDK" });
+PrivateDependencyModuleNames.AddRange(new string[] { "Json" });
 ```
 
+Every call is asynchronous. It returns at once, runs in the background (never on the game thread), and completes **once, on the game thread**.
 
-## Start
+```cpp
+#include "Generated/AppsFlyerApi.h"
 
-- Starts the SDK and sends the session to the server.
-- By default, the `start` method is called automatically once the app is being launched.
-- This setting can be disabled in the Plugin settings, to let the app developer manually control when the SDK starts. See [here](BasicIntegration.md#automatically-starting-the-sdk) for more details.
-- If the Plugin is configured for a manual start, the developer should call the `start` method under the blueprint, and configure it to be called every foreground-background transition.
+// Fire and forget.
+FAppsFlyerApi::SetCustomerUserId(TEXT("user-42"));
 
-### Blueprint:
-<img src="https://files.readme.io/4134798fbbda92d0d6ba026f086b140b3abba27f0d827a9cf2e3fe1bf253a3dc-6-AppsFlyer-SDK-start-example.png"  width="710"/>
+// Completion as the last argument...
+FAppsFlyerApi::GetAppsFlyerUID([](const FAppsFlyerStringResult& Result) {
+	if (Result.bSuccess && Result.bHasValue)
+	{
+		UE_LOG(LogTemp, Display, TEXT("AppsFlyer UID: %s"), *Result.Value);
+	}
+});
 
-### C++
-
-```c++
-static void start();
+// ...or on the returned task.
+FAppsFlyerApi::IsStopped().Then([](const FAppsFlyerBoolResult& Result) { /* Result.Value */ });
 ```
 
+- Calls can be made from any thread. They start in the order they were made.
+- `Then()` on a task that has already finished still runs on a later game-thread tick, never inside `Then()`.
+- Methods with several parameters take a params struct, for example `FAppsFlyerLogEventParams`. In Blueprint, use **Make** on the struct.
+- An optional field has a `bHas…` toggle and is sent only when it is set. C++ setters set both: `Params.SetAdditionalParameters(Map)`.
+- Some structs have a C++-only `…Json` field (`TSharedPtr<FJsonObject>`) next to a `TMap<FString, FString>`. When the `Json` field is set, it is sent instead of the map and keeps numbers, booleans and nesting.
 
-## Log Event
+In Blueprint, each node has an **On Complete** delegate pin. Bind a custom event to it, or leave it unconnected to fire and forget.
 
-The `logEvent` method allows you to send in-app events to AppsFlyer. 
-For more information about defining in-app events,  see [here](https://support.appsflyer.com/hc/en-us/articles/115005544169-AppsFlyer-Rich-In-App-Events-Android-and-iOS#Introduction).
+### Async Blueprint nodes
 
-### Blueprint:
+Four calls also have an async node (category **AppsFlyer | SDK 7 | Async**). It has **On Success** and **On Failure** exec pins, so the graph continues where the result is ready, with no custom event:
 
-<img src="https://files.readme.io/26545c3-TrackEvent.png"  width="1100"/>
+| Node | On Success / On Failure outputs |
+| --- | --- |
+| `init (async)` | `Result` (`FAppsFlyerResult`) |
+| `start (async)` | `Result`. With **Await Response**, the node waits for the server to answer the launch request |
+| `getAppsFlyerUID (async)` | `Value` (the AppsFlyer ID) and `Result`. `Value` is empty when the SDK has no ID yet (`Result.bHasValue` is false) |
+| `validateAndLogInAppPurchase (async)` | `Result`. `Result.DataJson` holds the validation response |
 
-### C++
+Exactly one of the two pins fires, once, on the game thread. The node stays alive until then, also in editor utility graphs.
 
-```c++
-static void logEvent(FString eventName,
-                     TMap<FString,FString> values);
+### Calls that wait for the server
+
+These calls complete only when the AppsFlyer server answers, which can take a second or more:
+
+- `validateAndLogInAppPurchase`;
+- `start` and `logEvent` with `awaitResponse` set to true;
+- `generateInviteLink`.
+
+Calls run one at a time, in the order they were made, so a call made after one of these waits until the server answers. For example, `getAppsFlyerUID` made right after `logEvent` with `awaitResponse` completes only after the `logEvent`. The game thread is never blocked. See [SDK 7 lifecycle](SDK7-Lifecycle.md#2-threads-and-order).
+
+## Results and errors
+
+| Type | Used by | Fields |
+| --- | --- | --- |
+| `FAppsFlyerResult` | most methods | `bSuccess`, `DataJson` (the native `data` as JSON, `"null"` when there is none), `ErrorCode`, `ErrorMessage` |
+| `FAppsFlyerStringResult` | `getAppsFlyerUID`, `getSdkVersion`, `generateInviteLink`, ... | the above, plus `Value` and `bHasValue` (false when the native side returned null) |
+| `FAppsFlyerBoolResult` | `isStopped`, `isSessionReady`, ... | the above, plus `Value` |
+
+`ErrorCode` passes through the native SDK's code, or is one of the plugin codes below.
+
+| Code | Meaning |
+| --- | --- |
+| `unsupported_platform` | The method does not exist on this platform (see the index). Nothing was sent. |
+| `invalid_params` | A parameter could not be sent, for example an enum value this platform does not support. |
+| `native_error` | The SDK answered with an error and no code of its own. |
+| `transport_error` | The call could not reach the native SDK. |
+| `invalid_response`, `invalid_result` | The native SDK's answer could not be read. |
+| `timeout` | The native side did not answer in time. |
+| `not_started` | The plugin is not loaded yet, or the engine is shutting down. |
+| `shutdown` | The call was still waiting when the engine shut down. |
+
+## Types and enums
+
+All types are Blueprint types, so the same structs and enums appear in Blueprint.
+
+| Type | Purpose |
+| --- | --- |
+| `FAppsFlyerInitParams` | `DevKey` (required), `AppId` (required on iOS: the App Store ID, digits only) |
+| `FAppsFlyerLogEventParams` | `EventName`, `EventValues` (or `EventValuesJson` in C++), `bAwaitResponse` |
+| `FAppsFlyerLogAdRevenueParams` | `MonetizationNetwork`, `MediationNetwork`, `CurrencyIso4217Code`, `Revenue`, optional `AdditionalParameters` |
+| `FAppsFlyerValidateAndLogInAppPurchaseParams` | `Purchase` (type, product ID, purchase token or transaction ID), optional `AdditionalParameters` |
+| `FAppsFlyerSetConsentDataParams` | `bIsUserSubjectToGDPR` and the optional DMA / GDPR consent flags |
+| `FAppsFlyerGenerateInviteLinkParams` | Channel, campaign, referrer and custom parameters of a OneLink invite |
+| `FAppsFlyerCallbackPayload` | What a listener callback receives (see [Listeners](#listeners)) |
+| `FAppsFlyerDeepLinkResult` | A parsed deep link: `Status`, `Error`, `DeepLink` (top-level members as strings), `DeepLinkJson` |
+| `FAppsFlyerResult`, `FAppsFlyerStringResult`, `FAppsFlyerBoolResult` | Completion results (see [Results and errors](#results-and-errors)) |
+
+Every other method with more than one parameter has its own `FAppsFlyer<Method>Params` struct.
+
+Enums:
+
+- **`EAppsFlyerPurchaseType`**: `OneTimePurchase`, `Subscription`.
+- **`EAppsFlyerMediationNetwork`**: see [Ad revenue](#ad-revenue).
+- **`EAppsFlyerLogLevel`** (Android): `None`, `Error`, `Warning`, `Info`, `Debug`, `Verbose`.
+- **`EAppsFlyerDeepLinkStatus`**: `Found`, `NotFound`, `Error`.
+
+## Start the SDK
+
+The plugin does not start the SDK: your game sends the calls, once per launch, in this order. [Integration](BasicIntegration.md) shows where to put them.
+
+```cpp
+#include "AppsFlyerRpcHelpers.h"
+#include "Generated/AppsFlyerApi.h"
+
+// 1. Listeners first, so no callback is missed.
+FAppsFlyerApi::RegisterConversionListener(
+	[](const FAppsFlyerCallbackPayload& Data) { /* Data.Data["af_status"] */ },
+	[](const FAppsFlyerCallbackPayload& Error) { /* Error.Data["error"] */ });
+FAppsFlyerApi::RegisterDeepLinkListener([](const FAppsFlyerCallbackPayload& Payload) {
+	const FAppsFlyerDeepLinkResult DeepLink = UAppsFlyerRpcHelpers::ParseDeepLinkResult(Payload);
+});
+
+// 2. Settings that the SDK reads at init or sends with the first request.
+FAppsFlyerApi::SetCustomerUserId(TEXT("user-42"));
+
+// 3. init, then start on each session-ready. Register the listener after init: on iOS the SDK
+//    stops the app if it is registered before init has set the dev key and the Apple app ID.
+FAppsFlyerInitParams Init;
+Init.DevKey = TEXT("<your dev key>");
+#if PLATFORM_IOS
+Init.SetAppId(TEXT("123456789"));  // Apple app ID, digits only
+#endif
+FAppsFlyerApi::Init(Init, [](const FAppsFlyerResult& Result) {
+	if (Result.bSuccess)
+	{
+		FAppsFlyerApi::RegisterSessionReadyListener([](const FAppsFlyerCallbackPayload&) { FAppsFlyerApi::Start(); });
+	}
+});
+// Then check IsSessionReady, in case the session was ready before the listener: see BasicIntegration.md.
 ```
 
--   **eventName** – canonical AppsFlyer event code, e.g. `"af_purchase"`.
-    
--   **values** – key/values payload (UTF‑8).  
-    Special handling: on iOS the helper converts `"af_revenue"` string to `NSNumber` so you may pass `"4.99"` without casting.
+`init` also sends the plugin name and version to the SDK (`setPluginInfo`), once per launch. You do not call it.
 
+On iOS, to show the App Tracking Transparency prompt before the first request, call `start` after the user answers. [iOS](iOS.md#app-tracking-transparency) shows how.
 
-## Get AppsFlyerUID
+`start(awaitResponse)`: with `awaitResponse` set to true, the completion waits for the server to answer the launch request.
 
-Retrieve the AppsFlyer ID (unique installation Id) from the SDK. 
+## Listeners
 
+| Method | Callbacks | Payload | Unregister |
+| --- | --- | --- | --- |
+| `registerConversionListener` | `OnConversionDataSuccess`, `OnConversionDataFail` | Conversion data; on failure, an object with `error` | `unregisterConversionListener` |
+| `registerDeepLinkListener` | `OnDeepLinking` | Unified Deep Linking result; parse it with `UAppsFlyerRpcHelpers::ParseDeepLinkResult` | `unregisterDeepLinkListener` |
+| `registerSessionReadyListener` | `OnReady` | Empty. Fires after `init` and on each return to the foreground | `unregisterSessionReadyListener` |
 
-### Blueprint
+Callbacks run on the game thread. `FAppsFlyerCallbackPayload` holds the payload three ways: `DataJson` (all of it), `Data` (top-level members as strings, other values as JSON text) and, in C++, `Object` (`TSharedPtr<FJsonObject>`).
 
-![](https://files.readme.io/4bdabe0-GetAppsFlyerUID.png)
+Register the conversion and deep-link listeners before `init`, so no callback is missed. Register the session-ready listener after `init` has completed: on iOS the SDK stops the app if it is registered before `init` has set the dev key and the Apple app ID. Registering again replaces the earlier callbacks. If the registration fails, the earlier ones are restored. An `unregister…` call removes the callbacks as soon as it is made, before the native SDK answers. Events already on their way to the game thread are dropped too. On iOS, `unregisterConversionListener` and `unregisterDeepLinkListener` only remove the plugin's callbacks, since the iOS SDK has no unsubscribe.
 
+## In-app events
 
-### C++
-
-```c++
-static FString getAppsFlyerUID();
+```cpp
+FAppsFlyerLogEventParams Event;
+Event.EventName = TEXT("af_purchase");
+Event.SetEventValues({{TEXT("af_content_id"), TEXT("sku-1")}, {TEXT("af_currency"), TEXT("USD")}});
+FAppsFlyerApi::LogEvent(Event);
 ```
 
-## Get Advertising Identifier
+To send numbers as numbers, or nested values, set `EventValuesJson` instead:
 
-Retrieve the advertising identifier (IDFA on iOS) from the SDK. 
-
-**Note**: This API is iOS-only. On Android, it returns an empty string.
-
-### C++
-
-```c++
-static FString advertisingIdentifier();
+```cpp
+TSharedPtr<FJsonObject> Values = MakeShared<FJsonObject>();
+Values->SetNumberField(TEXT("af_revenue"), 9.99);
+Values->SetStringField(TEXT("af_currency"), TEXT("USD"));
+Event.EventValuesJson = Values;
 ```
 
-- Returns the advertising identifier string (IDFA on iOS, empty string on Android).
+`bAwaitResponse` (default false) makes the completion wait for the server's answer to the event. By default the call completes as soon as the SDK has queued it.
 
+See [rich in-app events](https://support.appsflyer.com/hc/en-us/articles/115005544169) for event names and values.
 
-## waitForATTUserAuthorizationWithTimeoutInterval
+## Ad revenue
 
-iOS 14+ utility that defers `start()` until user responds to the ATT prompt or the timeout elapses. 
-See more information about this API [here](https://dev.appsflyer.com/hc/docs/integrate-ios-sdk#enabling-app-tracking-transparency-att-support).
-
-**IMPORTANT**: When using this API, please perform the following:
-1.  Set the  `Automatically start the AppsFlyer SDK`  flag under the plugin setting to `false`.
-2.  Call the  `Set Custom User ID`  API before the call to the  `Start`  API.
-
-
-### Blueprint:
-
-<img src="https://files.readme.io/d7ed853b30ed4d2159220fc40444e827656490cf09d00ea2c3624e319995bfd3-5-Wait-for-att-example.png" width="1100"/>
-
-
-### C++
-
-```c++
-static void waitForATTUserAuthorizationWithTimeoutInterval(int timeoutSeconds);
+```cpp
+FAppsFlyerLogAdRevenueParams AdRevenue;
+AdRevenue.MonetizationNetwork = TEXT("applovin");
+AdRevenue.MediationNetwork = EAppsFlyerMediationNetwork::ApplovinMax;
+AdRevenue.CurrencyIso4217Code = TEXT("USD");
+AdRevenue.Revenue = 0.0123;
+AdRevenue.SetAdditionalParameters({{TEXT("ad_unit"), TEXT("rewarded_1")}});
+FAppsFlyerApi::LogAdRevenue(AdRevenue);
 ```
 
+`EAppsFlyerMediationNetwork`: `IronSource`, `ApplovinMax`, `GoogleAdMob`, `Fyber`, `Appodeal`, `Admost`, `Topon`, `Tradplus`, `Yandex`, `Chartboost`, `Unity`, `ToponPte`, `CustomMediation`, `DirectMonetizationNetwork`, `GoogleAdManager`, `CloudX`.
 
-## Set Customer User ID
+## Deep linking
 
-Setting your own Custom ID enables you to cross-reference your own unique ID with AppsFlyer’s user ID and the other devices IDs. This ID is available in AppsFlyer CSV reports along with postback APIs for cross-referencing with your internal IDs.
+- **Unified Deep Linking**: register a listener with `registerDeepLinkListener` and parse the payload with `UAppsFlyerRpcHelpers::ParseDeepLinkResult`. When `Status` is `Found`, read `deep_link_value` and the other members from `DeepLink`.
+- **A link from game code** (for example a link the player tapped in a web view): `performDeepLinking` with `FAppsFlyerPerformDeepLinkingParams`.
+- **Deferred deep links**: `disableAutomaticDeferredDeepLink` before `init` stops the automatic lookup, then `performDeferredDeepLinking` runs it. See [Deep linking](deeplink.md#deferred-deep-links-when-you-choose).
+- **Configuration**: `setDeepLinkTimeout`, `setOneLinkCustomDomain`, `setResolveDeepLinkURLs`, `appendParametersToDeepLinkingURL`, `addPushNotificationDeepLinkPath`, `enableFacebookDeferredApplinks`, `setFacebookDeferredAppLink` (iOS).
+- **Invites**: `setAppInviteOneLink`, then `generateInviteLink`; `logInvite` records the invite.
 
-**IMPORTANT**: To set the user ID in the first SDK session, please perform the following:
-1. Set the `Automatically start the AppsFlyer SDK` flag under the plugin setting to false.
-2. Call the `Set Custom User ID` API before the call to the `Start` API.
+Links that open the app (App Links, Universal Links, URI schemes) reach the SDK without code. [Deep linking](deeplink.md) covers the OneLink template, intent filters and the Associated Domains entitlement.
 
-### Blueprint:
+## In-app purchase validation
 
-<img src="https://files.readme.io/88552e9-CustomUserId.png"  width="1100"/>
-
-### C++
-
-```c++
-static void setCustomerUserId(FString customerUserId);
+```cpp
+FAppsFlyerValidateAndLogInAppPurchaseParams Purchase;
+Purchase.Purchase.PurchaseType = EAppsFlyerPurchaseType::Subscription;  // or OneTimePurchase
+Purchase.Purchase.ProductId = TEXT("com.game.monthly");
+#if PLATFORM_ANDROID
+Purchase.Purchase.PurchaseToken = PlayBillingPurchaseToken;
+#else
+Purchase.Purchase.TransactionId = StoreKitTransactionId;
+#endif
+FAppsFlyerApi::ValidateAndLogInAppPurchase(Purchase, [](const FAppsFlyerResult& Result) {
+	// Result.DataJson holds the validation response.
+});
 ```
 
-## Set Consent Data
+Android uses `PurchaseToken`, iOS uses `TransactionId`; the other one is ignored. On iOS, call `setUseReceiptValidationSandbox(true)` for sandbox purchases. See [ROI360 in-app purchase validation](https://support.appsflyer.com/hc/en-us/articles/207032106).
 
-As part of the EU  [Digital Marketing Act](https://commission.europa.eu/strategy-and-policy/priorities-2019-2024/europe-fit-digital-age/digital-markets-act-ensuring-fair-and-open-digital-markets_en)  (DMA) legislation, big tech companies must get consent from European end users before using personal data from third-party services for advertising.
+## Customer user ID and additional data
 
-To comply with the legislation, Google requires AppsFlyer customers to include specific consent fields when sending events originating from EU end-users to Google.
+```cpp
+FAppsFlyerApi::SetCustomerUserId(TEXT("user-42"));
 
-If the app collects consent information from users manually, and not via a CMP, it should use the `SetConsentData` API and pass the following parameters:
-
--   `isUserSubjectToGDPR`  - Indicates whether GDPR applies to the user.
--   `hasConsentForDataUsage` - Indicates whether the user has consented to use their data for advertising purposes.
--   `hasConsentForAdsPersonalization` - Indicates whether the user has consented to use their data for personalized advertising.
--   `hasConsentForAdStorage`  - indicates whether the user has consented to store or access information on a device.
-
-These parameters can either be preset by the developer or be set as parameters based on the end user's response. 
-
-### Blueprint:
-
-<img src="https://files.readme.io/5ee996e24da01d8f664eefa745bee2fa9129a656d624e5040808615df91e4629-3-Set-Consent-Data.png" width="822"/>
-
-
-### C++
-
-```c++
-// Option 1 - Use `ValueUnset` to omit a flag
-static void SetConsentData(
-    EAFBooleanState IsUserSubjectToGDPR,
-    EAFBooleanState HasConsentForDataUsage,
-    EAFBooleanState HasConsentForAdsPersonalization,
-    EAFBooleanState HasConsentForAdStorage);
-
-// Option 2 - C++ only
-static void SetConsentDataTOptional(
-    TOptional<bool> IsUserSubjectToGDPR,
-    TOptional<bool> HasConsentForDataUsage,
-    TOptional<bool> HasConsentForAdsPersonalization,
-    TOptional<bool> HasConsentForAdStorage);
+FAppsFlyerSetAdditionalDataParams Additional;
+Additional.CustomData = {{TEXT("level"), TEXT("12")}};
+FAppsFlyerApi::SetAdditionalData(Additional);
 ```
 
-## Uninstall Measurement
+To send the customer user ID with the install, call `setCustomerUserId` before `start`.
 
-AppsFlyer uses silent push notifications, once a day, to verify if an app is still installed on a given device. If there is no response, an uninstall is recorded, and attributed to the media source that originally brought the user.
+## Consent and privacy
 
-First, please make sure to read the relevant information about the [uninstall feature in the AppsFlyer dashboard](https://support.appsflyer.com/hc/en-us/articles/210289286-Uninstall-measurement)
+DMA / GDPR consent, before `start`:
 
-### iOS Uninstall
-
-**Important!**
-To support remote notifications in iOS follow the [official unreal docs](https://docs.unrealengine.com/4.27/en-US/SharingAndReleasing/Mobile/LocalNotifications). Don't forget to [download, compile, and run the Unreal Engine from the source](https://docs.unrealengine.com/4.27/en-US/ProgrammingAndScripting/ProgrammingWithCPP/DownloadingSourceCode).
-
-#### Blueprint: 
-
-1. After Unreal Engine is running, open the Unreal IDE, go to Settings > Platforms -> iOS, and check **Enable Remote Notification Support**.
-
-   <img src="https://files.readme.io/0f87999-iOSenableRemoteNotification.png" width="1100"/>
-
-3. Under the setting -> Maps & Mods -> Game instance -> change the instance class to `PlatformGameInstance`
-
-   <img src="https://files.readme.io/cd6e6b92cfb199645dafda15b68012e9a6ead8670b9e58553aa918c59f72712e-9-Uninstall-game-instance.png" width="1100"/>
-
-4. Configure the nodes under the relevant blueprint:
-
-   <img src="https://files.readme.io/4a4549b-nodeEvents.png"  width="1100"/>
-
-   - **Register for remote notification** Will show a pop-up to the user from the OS, asking permission for remote notification
-   - The application registered for remote notifications delegate** call AppsFlyer uninstall API from [iOS lifecycle](https://support.appsflyer.com/hc/en-us/articles/360017822118-Integrate-Android-uninstall-measurement-into-an-app)
-   - **AppsFlyerSDK remote notification token** call AppsFlyer API for sending the token.
-
-#### C++
-
-```c++
-static void setRemoteNotificationsToken(const TArray<uint8>& token);
-```
-Registers the device push‑token with AppsFlyer to enable uninstall measurement.
-
-#### Debugging
-
-When debugging, enable AppsFlyer debug logs and check for the Register endpoint
-
-   <img src="https://files.readme.io/0b3a257-iOSLogs.png" width="1100"/>
-
-### Android Uninstall
-
-Complete the steps in the [following article](https://support.appsflyer.com/hc/en-us/articles/360017822118-Integrate-Android-uninstall-measurement-into-an-app)
-
-1. Configure [Firebase cloud messaging](https://support.appsflyer.com/hc/en-us/articles/360017822118-Integrate-Android-uninstall-measurement-into-an-app#http-v1)
-2. Follow the app integration steps in [this article](https://support.appsflyer.com/hc/en-us/articles/360017822118-Integrate-Android-uninstall-measurement-into-an-app#integrate-fcm-into-the-app).
-3. Use the `appsFlyer.FirebaseMessagingServiceListener` service, embedded in the SDK. This  service extends the `FirebaseFirebaseMessagingService` class, used for receiving the FCM Device Token:
-
-   ```xml
-   <application
-      <!-- ... -->
-         <service
-           android:name="com.appsflyer.FirebaseMessagingServiceListener">
-           <intent-filter>
-             <action android:name="com.google.firebase.MESSAGING_EVENT"/>
-           </intent-filter>
-         </service>
-      <!-- ... -->
-   </application>
-
-   ```
-
-### Blueprint: 
-
-The same nodes as in iOS could be used for Android under the relevant blueprint. No API call is needed.
-
-   <img src="https://files.readme.io/4a4549b-nodeEvents.png" width="1100"/>
-
-
-
-## Set Additional Data
-
-Add custom key-value pairs to the payload of the install event and any in-app event. The values will appear in raw-data reports.
-
-**IMPORTANT** To include the additional data in the first SDK session, perform the following:
-
-1. Set the **Automatically start the AppsFlyer SDK** under the plugin setting to false.
-2. Call the `setAdditionalData` API before the call to the `start` API
-
-
-### Blueprint:
-
-<img src="https://files.readme.io/3ebf06f-setAdditionalData.png"  width="1100"/>
-
-### C++
-
-```c++
-static void setAdditionalData(TMap<FString,FString> customData);
+```cpp
+FAppsFlyerSetConsentDataParams Consent;
+Consent.bIsUserSubjectToGDPR = true;
+Consent.SetHasConsentForDataUsage(true);
+Consent.SetHasConsentForAdsPersonalization(false);
+Consent.SetHasConsentForAdStorage(true);
+FAppsFlyerApi::SetConsentData(Consent);
 ```
 
-## Validate And Log In App Purchase
+With a CMP, call `EnableTCFDataCollection(true)` before `start`: the SDK reads the TCF consent string from the device.
 
-Validates and logs an in-app purchase using the updated VAL V2 flow. This method should be called after a successful transaction. Results are broadcast via the `OnValidateAndLogInAppPurchaseComplete` callback delegate.
+Other privacy calls: `anonymizeUser`, `setDisableAdvertisingIdentifiers`, `setSharingFilterForPartners`, `clearUserPii`, and on iOS `setDisableIDFVCollection` and `setDisableCollectASA`.
 
-**IMPORTANT**: 
-- This API is iOS-only. On other platforms, it will return an error.
-- The `productId` and `transactionId` must be non-empty strings.
+## Uninstall measurement
 
-### Parameters
+Read [uninstall measurement](https://support.appsflyer.com/hc/en-us/articles/210289286) first.
 
-- **PurchaseDetails** - A struct containing:
-  - `ProductId` (FString) - The product identifier (required, non-empty)
-  - `TransactionId` (FString) - The transaction identifier (required, non-empty)
-  - `PurchaseType` (EAFPurchaseType) - Either `Subscription` or `OneTimePurchase`
-- **PurchaseAdditionalDetails** - Optional map of key-value pairs containing additional metadata associated with the purchase
+- **iOS**: enable **Enable Remote Notification Support** under **Project Settings > Platforms > iOS**. Pass the APNs device token to `UpdateServerUninstallToken`, hex-encoded. Use `setUseUninstallSandbox(true)` for development builds.
+- **Android**: integrate Firebase Cloud Messaging ([guide](https://support.appsflyer.com/hc/en-us/articles/360017822118)). Pass the FCM token to `UpdateServerUninstallToken`, or declare the SDK's `com.appsflyer.FirebaseMessagingServiceListener` service in your manifest.
 
-### Response
+## Stop and resume
 
-The result is delivered via the `OnValidateAndLogInAppPurchaseComplete` callback delegate, which provides a `FAppsFlyerPurchaseResponse` struct containing:
-- `Status` (EAFValidateAndLogStatus) - Either `Success` or `Error`
-- `ResultJson` (FString) - Raw AppsFlyer response serialized as JSON (on success)
-- `Error` (FString) - Error message (on failure)
+`Stop(true)` stops all SDK activity and network requests. `Stop(false)` resumes it. `IsStopped()` reads the state.
 
-### C++
+> Known issue: Android SDK 7.0.4 and 7.1.0 send an event logged while stopped once the SDK is resumed. This needs a fix in the Android SDK.
 
-```c++
-static void ValidateAndLogInAppPurchase(
-    const FAFSDKPurchaseDetails& PurchaseDetails,
-    const TMap<FString, FString>& PurchaseAdditionalDetails
-);
-```
+## Android-only methods
 
-### Example Usage
+`collectDataFromLauncherActivity`, `disableAppSetId`, `getAttributionId`, `getOutOfStore`, `setOutOfStore`, `isPreInstalledApp`, `logSession`, `sendPushNotificationData`, `setAppId`, `setCollectAndroidID`, `setDisableNetworkData`, `setIsUpdate`, `setLogLevel`, `setImeiData`, `setOaidData`, `setAndroidIdData`, `setPreinstallAttribution`.
 
-To receive the validation result, add the `AppsFlyerSDKCallbacks` component to an actor and bind to the `OnValidateAndLogInAppPurchaseComplete` delegate:
+On iOS they complete with `unsupported_platform`. `unregisterConversionListener` and `unregisterDeepLinkListener` are also Android methods, but on iOS they succeed and remove the plugin's callbacks.
 
-```c++
-// In your Blueprint or C++ code
-FAFSDKPurchaseDetails PurchaseDetails;
-PurchaseDetails.ProductId = TEXT("com.example.product");
-PurchaseDetails.TransactionId = TEXT("transaction_123");
-PurchaseDetails.PurchaseType = EAFPurchaseType::OneTimePurchase;
+## iOS-only methods
 
-TMap<FString, FString> AdditionalDetails;
-AdditionalDetails.Add(TEXT("currency"), TEXT("USD"));
-AdditionalDetails.Add(TEXT("price"), TEXT("9.99"));
+`handlePushNotification`, `setCurrentDeviceLanguage`, `setDisableAppleAdsAttribution`, `setDisableCollectASA`, `setDisableIDFVCollection`, `setDisableSKAdNetwork`, `setFacebookDeferredAppLink`, `setShouldCollectDeviceName`, `setUseReceiptValidationSandbox`, `setUseUninstallSandbox`.
 
-UAppsFlyerSDKBlueprint::ValidateAndLogInAppPurchase(PurchaseDetails, AdditionalDetails);
-```
+On Android they complete with `unsupported_platform`.
 
-For more information about in-app purchase validation, see the [AppsFlyer documentation](https://dev.appsflyer.com/hc/docs/validate-in-app-purchases).
+## Full method index
 
-## Log Ad Revenue
+A ✓ marks the platforms that have the method. On the other platform the call completes with `unsupported_platform`. The exception is `unregister…` on iOS: there it only clears the plugin's callbacks, and it succeeds.
 
-The `logAdRevenue` method logs ad revenue from mediation networks to AppsFlyer with impression-level granularity. Call this API when an ad impression with revenue occurs.
-
-Supported on **Android** and **iOS**.
-
-For more information about ad revenue measurement, see the [AppsFlyer ad revenue documentation](https://dev.appsflyer.com/hc/docs/ad-revenue).
-
-### Parameters
-
-- **AdRevenueData** – A struct containing:
-  - `MonetizationNetwork` (FString) – The name of the monetization network (e.g. `"ironsource"`, `"facebook"`)
-  - `MediationNetwork` (EAFMediationNetwork) – The mediation network. Supported values: `GoogleAdMob`, `IronSource`, `ApplovinMax`, `Fyber`, `Appodeal`, `Admost`, `Topon`, `Tradplus`, `Yandex`, `ChartBoost`, `Unity`, `ToponPte`, `Custom`, `DirectMonetization`
-  - `CurrencyIso4217Code` (FString) – ISO 4217 currency code (e.g. `"USD"`)
-  - `EventRevenue` (double) – Revenue amount for the impression
-- **AdditionalParameters** – Optional map of key-value pairs for additional metadata (e.g. `country`, `ad_unit`, `ad_type`, `placement`)
-
-### Blueprint:
-
-<img src="https://files.readme.io/f0d88890839a552b5ed1c473fad319b0c8e6c9d3c0e9513831beaa20e93781f6-log_ad_revenue_ue_blueprint.png" width="1100"/>
-
-### C++
-
-```c++
-static void logAdRevenue(
-    const FAFAdRevenueData& AdRevenueData,
-    const TMap<FString, FString>& AdditionalParameters
-);
-```
-
-### Example Usage
-
-```c++
-FAFAdRevenueData AdRevenueData;
-AdRevenueData.MonetizationNetwork = TEXT("ironsource");
-AdRevenueData.MediationNetwork    = EAFMediationNetwork::IronSource;
-AdRevenueData.CurrencyIso4217Code = TEXT("USD");
-AdRevenueData.EventRevenue        = 0.01;
-
-TMap<FString, FString> AdRevenueParams;
-AdRevenueParams.Add(TEXT("country"),   TEXT("US"));
-AdRevenueParams.Add(TEXT("ad_unit"),   TEXT("test_ad_unit"));
-AdRevenueParams.Add(TEXT("ad_type"),   TEXT("banner"));
-AdRevenueParams.Add(TEXT("placement"), TEXT("main_menu"));
-
-UAppsFlyerSDKBlueprint::logAdRevenue(AdRevenueData, AdRevenueParams);
-```
+| Method (Blueprint node) | Summary | C++: `FAppsFlyerApi::` | Android | iOS | Result |
+| --- | --- | --- | :-: | :-: | --- |
+| `addPushNotificationDeepLinkPath` | Where to find the deep link in a push payload | `AddPushNotificationDeepLinkPath(const TArray<FString>& DeepLinkPath)` | ✓ | ✓ | — |
+| `anonymizeUser` | Stop sending data that identifies the user | `AnonymizeUser(bool bShouldAnonymize)` | ✓ | ✓ | — |
+| `appendParametersToDeepLinkingURL` | Add parameters to deep-link URLs that contain a string | `AppendParametersToDeepLinkingURL(const FAppsFlyerAppendParametersToDeepLinkingURLParams& Params)` | ✓ | ✓ | — |
+| `clearUserPii` | Clear the user data set with the `setUser…` calls | `ClearUserPii()` | ✓ | ✓ | — |
+| `collectDataFromLauncherActivity` | Read attribution data from the launcher activity | `CollectDataFromLauncherActivity()` | ✓ |  | — |
+| `disableAppSetId` | Stop collecting the App Set ID | `DisableAppSetId()` | ✓ |  | — |
+| `disableAutomaticDeferredDeepLink` | Stop the automatic deferred deep-link lookup | `DisableAutomaticDeferredDeepLink()` | ✓ | ✓ | — |
+| `enableFacebookDeferredApplinks` | Read Facebook deferred app links | `EnableFacebookDeferredApplinks(bool bIsEnabled)` | ✓ | ✓ | — |
+| `enableTCFDataCollection` | Read the TCF consent string from the device | `EnableTCFDataCollection(bool bShouldCollect)` | ✓ | ✓ | — |
+| `generateInviteLink` | Create a OneLink invite URL | `GenerateInviteLink(const FAppsFlyerGenerateInviteLinkParams& Params)` | ✓ | ✓ | string |
+| `getAppsFlyerUID` | The AppsFlyer ID of this install | `GetAppsFlyerUID()` | ✓ | ✓ | string or null |
+| `getAttributionId` | The Facebook attribution ID | `GetAttributionId()` | ✓ |  | string or null |
+| `getHostName` | The custom host name | `GetHostName()` | ✓ | ✓ | string |
+| `getHostPrefix` | The custom host prefix | `GetHostPrefix()` | ✓ | ✓ | string |
+| `getOutOfStore` | The out-of-store source name | `GetOutOfStore()` | ✓ |  | string or null |
+| `getSdkVersion` | The native SDK version | `GetSdkVersion()` | ✓ | ✓ | string |
+| `handlePushNotification` | Report a push notification open | `HandlePushNotification(const FAppsFlyerHandlePushNotificationParams& Params)` |  | ✓ | — |
+| `init` | Initialize the SDK with the dev key (and the Apple app ID) | `Init(const FAppsFlyerInitParams& Params)` | ✓ | ✓ | — |
+| `isPreInstalledApp` | Whether the app was preinstalled | `IsPreInstalledApp()` | ✓ |  | bool |
+| `isSessionReady` | Whether the SDK is ready for `start` | `IsSessionReady()` | ✓ | ✓ | bool |
+| `isStopped` | Whether the SDK is stopped | `IsStopped()` | ✓ | ✓ | bool |
+| `logAdRevenue` | Log ad revenue | `LogAdRevenue(const FAppsFlyerLogAdRevenueParams& Params)` | ✓ | ✓ | — |
+| `logAndOpenStore` | Cross-promotion: log the click and open the store | `LogAndOpenStore(const FAppsFlyerLogAndOpenStoreParams& Params)` | ✓ | ✓ | — |
+| `logCrossPromoteImpression` | Cross-promotion: log an impression | `LogCrossPromoteImpression(const FAppsFlyerLogCrossPromoteImpressionParams& Params)` | ✓ | ✓ | — |
+| `logEvent` | Log an in-app event | `LogEvent(const FAppsFlyerLogEventParams& Params)` | ✓ | ✓ | — |
+| `logInvite` | Log an invite | `LogInvite(const FAppsFlyerLogInviteParams& Params)` | ✓ | ✓ | — |
+| `logLocation` | Log the device location | `LogLocation(const FAppsFlyerLogLocationParams& Params)` | ✓ | ✓ | — |
+| `logSession` | Log a session explicitly | `LogSession()` | ✓ |  | — |
+| `performDeepLinking` | Resolve a deep link from game code | `PerformDeepLinking(const FAppsFlyerPerformDeepLinkingParams& Params)` | ✓ | ✓ | — |
+| `performDeferredDeepLinking` | Look up the deferred deep link | `PerformDeferredDeepLinking()` | ✓ | ✓ | — |
+| `registerConversionListener` | Receive conversion data | `RegisterConversionListener(OnConversionDataSuccess, OnConversionDataFail)` | ✓ | ✓ | — |
+| `registerDeepLinkListener` | Receive Unified Deep Linking results | `RegisterDeepLinkListener(OnDeepLinking)` | ✓ | ✓ | — |
+| `registerSessionReadyListener` | Know when to call `start` | `RegisterSessionReadyListener(OnReady)` | ✓ | ✓ | — |
+| `sendPushNotificationData` | Report push notification data for attribution | `SendPushNotificationData(const FAppsFlyerSendPushNotificationDataParams& Params)` | ✓ |  | — |
+| `setAdditionalData` | Custom data sent with every request | `SetAdditionalData(const FAppsFlyerSetAdditionalDataParams& Params)` | ✓ | ✓ | — |
+| `setAppId` | Set the app ID after `init` | `SetAppId(const FString& AppId)` | ✓ |  | — |
+| `setAppInviteOneLink` | The OneLink template of invite links | `SetAppInviteOneLink(const FString& OneLinkId)` | ✓ | ✓ | — |
+| `setCollectAndroidID` | Collect the Android ID | `SetCollectAndroidID(bool bIsCollect)` | ✓ |  | — |
+| `setConsentData` | DMA / GDPR consent | `SetConsentData(const FAppsFlyerSetConsentDataParams& Params)` | ✓ | ✓ | — |
+| `setCurrencyCode` | Default currency of revenue events | `SetCurrencyCode(const FString& CurrencyCode)` | ✓ | ✓ | — |
+| `setCurrentDeviceLanguage` | Report the device language | `SetCurrentDeviceLanguage(const FString& Language)` |  | ✓ | — |
+| `setCustomerUserId` | Your own user ID | `SetCustomerUserId(const FString& CustomerId)` | ✓ | ✓ | — |
+| `enableDebug` | Detailed SDK logs | `EnableDebug(bool bEnabled)` | ✓ | ✓ | — |
+| `setDeepLinkTimeout` | How long to wait for a deep link | `SetDeepLinkTimeout(int64 Timeout)` | ✓ | ✓ | — |
+| `setDisableAdvertisingIdentifiers` | Stop collecting advertising IDs | `SetDisableAdvertisingIdentifiers(bool bDisable)` | ✓ | ✓ | — |
+| `setDisableAppleAdsAttribution` | Stop Apple Ads attribution | `SetDisableAppleAdsAttribution(bool bDisable)` |  | ✓ | — |
+| `setDisableCollectASA` | Stop collecting Apple Search Ads data | `SetDisableCollectASA(bool bDisable)` |  | ✓ | — |
+| `setDisableIDFVCollection` | Stop collecting the IDFV | `SetDisableIDFVCollection(bool bDisable)` |  | ✓ | — |
+| `setDisableNetworkData` | Stop collecting network operator data | `SetDisableNetworkData(bool bIsDisable)` | ✓ |  | — |
+| `setDisableSKAdNetwork` | Stop SKAdNetwork calls | `SetDisableSKAdNetwork(bool bDisable)` |  | ✓ | — |
+| `setFacebookDeferredAppLink` | Pass a Facebook deferred app link | `SetFacebookDeferredAppLink(const FAppsFlyerSetFacebookDeferredAppLinkParams& Params)` |  | ✓ | — |
+| `setHost` | Custom host | `SetHost(const FAppsFlyerSetHostParams& Params)` | ✓ | ✓ | — |
+| `setInstallId` | Custom install ID | `SetInstallId(const FString& InstallId)` | ✓ | ✓ | — |
+| `setIsUpdate` | Mark the install as an update | `SetIsUpdate(bool bIsUpdate)` | ✓ |  | — |
+| `setLogLevel` | SDK log level | `SetLogLevel(EAppsFlyerLogLevel InLogLevel)` | ✓ |  | — |
+| `setMinTimeBetweenSessions` | Minimum seconds between sessions | `SetMinTimeBetweenSessions(int64 Seconds)` | ✓ | ✓ | — |
+| `setOneLinkCustomDomain` | Your OneLink custom domains | `SetOneLinkCustomDomain(const TArray<FString>& Domains)` | ✓ | ✓ | — |
+| `setOutOfStore` | The out-of-store source name | `SetOutOfStore(const FString& SourceName)` | ✓ |  | — |
+| `setImeiData` | Pass the IMEI, where allowed | `SetImeiData(const FString& Imei)` | ✓ |  | — |
+| `setOaidData` | Pass the OAID | `SetOaidData(const FString& Oaid)` | ✓ |  | — |
+| `setAndroidIdData` | Pass the Android ID | `SetAndroidIdData(const FString& AndroidId)` | ✓ |  | — |
+| `setPartnerData` | Data for a specific partner | `SetPartnerData(const FAppsFlyerSetPartnerDataParams& Params)` | ✓ | ✓ | — |
+| `setPreinstallAttribution` | Attribution of a preinstalled app | `SetPreinstallAttribution(const FAppsFlyerSetPreinstallAttributionParams& Params)` | ✓ |  | — |
+| `setResolveDeepLinkURLs` | Wrapped URLs to resolve to deep links | `SetResolveDeepLinkURLs(const TArray<FString>& Urls)` | ✓ | ✓ | — |
+| `setSharingFilterForPartners` | Partners that must not receive data | `SetSharingFilterForPartners(const FAppsFlyerSetSharingFilterForPartnersParams& Params)` | ✓ | ✓ | — |
+| `setShouldCollectDeviceName` | Collect the device name | `SetShouldCollectDeviceName(bool bCollect)` |  | ✓ | — |
+| `setUseReceiptValidationSandbox` | Validate purchases against the sandbox | `SetUseReceiptValidationSandbox(bool bSandbox)` |  | ✓ | — |
+| `setUserEmail` | User email | `SetUserEmail(const FString& Email)` | ✓ | ✓ | — |
+| `setUserFbLoginId` | Facebook login ID | `SetUserFbLoginId(const FString& FbLoginId)` | ✓ | ✓ | — |
+| `setUserFirstName` | User first name | `SetUserFirstName(const FString& FirstName)` | ✓ | ✓ | — |
+| `setUserLastName` | User last name | `SetUserLastName(const FString& LastName)` | ✓ | ✓ | — |
+| `setUserPhone` | User phone number | `SetUserPhone(const FAppsFlyerSetUserPhoneParams& Params)` | ✓ | ✓ | — |
+| `setUseUninstallSandbox` | Uninstall measurement in the sandbox | `SetUseUninstallSandbox(bool bSandbox)` |  | ✓ | — |
+| `start` | Start measuring: install and session | `Start(bool bAwaitResponse = false)` | ✓ | ✓ | — |
+| `stop` | Stop or resume all SDK activity | `Stop(bool bShouldStop)` | ✓ | ✓ | — |
+| `unregisterConversionListener` | Remove the conversion listener | `UnregisterConversionListener()` | ✓ |  | — |
+| `unregisterSessionReadyListener` | Remove the session-ready listener | `UnregisterSessionReadyListener()` | ✓ | ✓ | — |
+| `unregisterDeepLinkListener` | Remove the deep-link listener | `UnregisterDeepLinkListener()` | ✓ |  | — |
+| `updateServerUninstallToken` | Push token for uninstall measurement | `UpdateServerUninstallToken(const FString& Token)` | ✓ | ✓ | — |
+| `validateAndLogInAppPurchase` | Validate a purchase and log it | `ValidateAndLogInAppPurchase(const FAppsFlyerValidateAndLogInAppPurchaseParams& Params)` | ✓ | ✓ | object |
