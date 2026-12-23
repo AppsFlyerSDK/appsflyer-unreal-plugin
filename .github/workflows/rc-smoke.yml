@@ -67,6 +67,7 @@ jobs:
     name: Android RC smoke
     needs: resolve
     uses: ./.github/workflows/android-e2e.yml
+    secrets: inherit  # the e2e environment's ENV_FILE reaches the called job only this way
     with:
       ref: ${{ needs.resolve.outputs.tag }}
       plan: smoke
@@ -75,6 +76,7 @@ jobs:
     name: iOS RC smoke
     needs: resolve
     uses: ./.github/workflows/ios-e2e.yml
+    secrets: inherit  # the e2e environment's ENV_FILE reaches the called job only this way
     with:
       ref: ${{ needs.resolve.outputs.tag }}
       plan: smoke
