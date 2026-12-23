@@ -1,7 +1,7 @@
 {
 	"FileVersion": 3,
 	"Version": 3,
-	"VersionName": "7.1.0",
+	"VersionName": "7.1.0-rc1",
 	"FriendlyName": "AppsFlyerSDK",
 	"Description": "AppsFlyer SDK 7 plugin for Unreal Engine 5 (Android, iOS)",
 	"Category": "Misc",
