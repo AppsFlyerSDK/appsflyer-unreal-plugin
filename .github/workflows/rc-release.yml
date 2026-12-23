@@ -166,6 +166,7 @@ jobs:
     needs: [validate-release, prepare-branch]
     if: ${{ !inputs.skip_e2e }}
     uses: ./.github/workflows/android-e2e.yml
+    secrets: inherit  # the e2e environment's ENV_FILE reaches the called job only this way
     with:
       ref: ${{ needs.validate-release.outputs.release_branch }}
 
@@ -174,6 +175,7 @@ jobs:
     needs: [validate-release, prepare-branch]
     if: ${{ !inputs.skip_e2e }}
     uses: ./.github/workflows/ios-e2e.yml
+    secrets: inherit  # the e2e environment's ENV_FILE reaches the called job only this way
     with:
       ref: ${{ needs.validate-release.outputs.release_branch }}
 
@@ -248,6 +250,7 @@ jobs:
     name: RC Smoke
     needs: [validate-release, create-prerelease]
     uses: ./.github/workflows/rc-smoke.yml
+    secrets: inherit  # the e2e environment's ENV_FILE reaches the called job only this way
     permissions:
       contents: read
       checks: write
