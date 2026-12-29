@@ -129,9 +129,9 @@ Numeric codes come from the native side:
 
 | Code | Meaning |
 | --- | --- |
-| `400`, `404`, `422` | The SDK rejected the request: bad request, unknown method, or invalid parameters. |
+| `404`, `422` | The SDK rejected the request: unknown method or invalid parameters. |
 | `500` | The SDK or the bridge failed while handling the call. |
-| `503` | The call cannot run now: `init` was not called yet (Android), the call came from the main thread, or the native context is not ready. |
+| `503` | The bridge could not run the call: it came from the main thread, the bridge is shutting down, or (Android) no Activity is attached yet. |
 
 ## Types and enums
 
