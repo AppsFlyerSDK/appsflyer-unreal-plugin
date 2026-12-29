@@ -121,9 +121,17 @@ Calls run one at a time, in the order they were made, so a call made after one o
 | `native_error` | The SDK answered with an error and no code of its own. |
 | `transport_error` | The call could not reach the native SDK. |
 | `invalid_response`, `invalid_result` | The native SDK's answer could not be read. |
-| `timeout` | The native side did not answer in time. |
+| `timeout` | The native side did not answer within 30 s. The call may still finish in the SDK. |
 | `not_started` | The plugin is not loaded yet, or the engine is shutting down. |
 | `shutdown` | The call was still waiting when the engine shut down. |
+
+Numeric codes come from the native side:
+
+| Code | Meaning |
+| --- | --- |
+| `400`, `404`, `422` | The SDK rejected the request: bad request, unknown method, or invalid parameters. |
+| `500` | The SDK or the bridge failed while handling the call. |
+| `503` | The call cannot run now: `init` was not called yet (Android), the call came from the main thread, or the native context is not ready. |
 
 ## Types and enums
 

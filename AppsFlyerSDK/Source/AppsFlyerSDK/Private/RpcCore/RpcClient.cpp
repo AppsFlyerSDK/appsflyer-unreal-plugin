@@ -50,14 +50,15 @@ namespace {
 constexpr const char* kInitMethod = "init";
 constexpr const char* kPluginInfoMethod = "setPluginInfo";
 
+// Both bridges answer 504 when the SDK call itself took too long.
+constexpr const char* kBridgeTimeoutCode = "504";
+
 std::string errorCodeText(const JsonValue& code) {
-    if (code.isString()) {
-        return code.asString();
-    }
     if (code.isNull()) {
         return {};
     }
-    return code.toJson();
+    const std::string text = code.isString() ? code.asString() : code.toJson();
+    return text == kBridgeTimeoutCode ? std::string(ErrorCode::kTimeout) : text;
 }
 
 } // namespace
