@@ -177,7 +177,8 @@ object AppsFlyerEngineRpcBridge {
         return try {
             future.get(timeoutMs, TimeUnit.MILLISECONDS)
         } catch (e: TimeoutException) {
-            future.cancel(true)
+            // No interrupt: the SDK may be midway through work it must finish. The late reply is dropped.
+            future.cancel(false)
             rpcError(504, "RPC timed out waiting for native handler")
         } catch (e: ExecutionException) {
             val cause = e.cause ?: e
