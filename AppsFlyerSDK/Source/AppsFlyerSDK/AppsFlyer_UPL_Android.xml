@@ -71,12 +71,7 @@
         </insert>
     </gameActivityOnCreateBeginningAdditions>
 
-    <!-- Cold start from a deep link. -->
-    <gameActivityOnCreateAdditions>
-        <insert>
-            AppsFlyerEngineRpcBridge.forwardViewIntentIfPresent(getIntent());
-        </insert>
-    </gameActivityOnCreateAdditions>
+    <!-- Cold start from a deep link needs no forwarding: the SDK reads the launch intent in init. -->
 
     <!-- Warm start from a deep link. GameActivity has already called setIntent(newIntent), so the
          bridge can mark that intent as consumed and the SDK does not deliver the link again on resume. -->
