@@ -28,6 +28,8 @@ private const val RPC_METHOD_INIT = "init"
 private const val RPC_PARAM_AWAIT_RESPONSE = "awaitResponse"
 private const val RPC_TIMEOUT_MS = 30_000L
 private const val RPC_EVENT_BUFFER_MAX = 64
+// The SDK skips a VIEW intent that carries this extra when it reads the Activity intent on resume.
+private const val AF_CONSUMED_EXTRA = "af_consumed"
 
 /**
  * JNI entry between a game engine's C++ RPC core and af-android-plugin-bridge.
@@ -69,6 +71,11 @@ object AppsFlyerEngineRpcBridge {
 
     internal var events = RpcEventBuffer(RPC_EVENT_BUFFER_MAX) { task -> mainHandler.post(task) }
 
+    // Set once the SDK has accepted init. Before that the SDK drops performDeepLinking and reads the
+    // link from the Activity intent itself, so the intent must stay unmarked.
+    @Volatile
+    internal var isSdkInitialized = false
+
     @JvmStatic
     fun onActivityCreated(activity: Activity) {
         ContextHolder.setAppContext(activity)
@@ -84,7 +91,13 @@ object AppsFlyerEngineRpcBridge {
         ContextHolder.detachActivity(activity)
     }
 
-    /** Warm start: hands a VIEW intent to the SDK so the deep-link listener fires. */
+    /**
+     * Warm start: hands a VIEW intent to the SDK so the deep-link listener fires. Call it from
+     * onNewIntent on the main thread, after the Activity has called setIntent(intent).
+     *
+     * The SDK also reads the Activity intent on resume. Marking the intent as consumed keeps it
+     * from delivering the same link a second time.
+     */
     @JvmStatic
     fun forwardViewIntentIfPresent(intent: Intent?) {
         if (intent?.action != Intent.ACTION_VIEW) {
@@ -95,7 +108,12 @@ object AppsFlyerEngineRpcBridge {
             Log.i(DEEP_LINK_TAG, "VIEW intent without data, nothing to resolve")
             return
         }
+        if (!isSdkInitialized) {
+            Log.i(DEEP_LINK_TAG, "Intent received before init, the SDK reads it after init: $url")
+            return
+        }
         Log.i(DEEP_LINK_TAG, "Intent received: $url")
+        intent.putExtra(AF_CONSUMED_EXTRA, System.currentTimeMillis())
         val params = JSONObject().put("url", url)
         try {
             rpcExecutor.execute {
@@ -152,7 +170,7 @@ object AppsFlyerEngineRpcBridge {
         val blocking = isBlockingRpc(method, params)
         val executor = if (blocking) blockingRpcExecutor else rpcExecutor
         val future = try {
-            executor.submit(Callable { dispatcher(method, params) })
+            executor.submit(Callable { dispatcher(method, params).also { trackInit(method, it) } })
         } catch (e: RejectedExecutionException) {
             return rpcError(503, "RPC executor shut down")
         }
@@ -168,6 +186,13 @@ object AppsFlyerEngineRpcBridge {
         } catch (e: InterruptedException) {
             Thread.currentThread().interrupt()
             rpcError(500, "RPC interrupted")
+        }
+    }
+
+    // Runs on the RPC thread, so a late init reply that timed out for the caller still counts.
+    private fun trackInit(method: String, response: String) {
+        if (method == RPC_METHOD_INIT && runCatching { JSONObject(response).optBoolean("success") }.getOrDefault(false)) {
+            isSdkInitialized = true
         }
     }
 

@@ -78,7 +78,8 @@
         </insert>
     </gameActivityOnCreateAdditions>
 
-    <!-- Warm start from a deep link. GameActivity has already called setIntent(newIntent). -->
+    <!-- Warm start from a deep link. GameActivity has already called setIntent(newIntent), so the
+         bridge can mark that intent as consumed and the SDK does not deliver the link again on resume. -->
     <gameActivityOnNewIntentAdditions>
         <insert>
             AppsFlyerEngineRpcBridge.forwardViewIntentIfPresent(newIntent);
