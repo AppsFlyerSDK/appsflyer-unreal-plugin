@@ -950,16 +950,20 @@ validate_check() {
 
     count_matches)
       pattern=$(echo "$check_json" | jq -r '.pattern')
-      local minimum
+      local minimum maximum
       minimum=$(echo "$check_json" | jq -r '.minimum // 1')
+      # Optional upper bound, e.g. exactly one callback: minimum 1, maximum 1.
+      maximum=$(echo "$check_json" | jq -r '.maximum // empty')
       local count
       count=$(grep -cE "$pattern" "$log_file" 2>/dev/null || true)
       count=$(printf '%s' "$count" | tr -d '\n\r')
       [[ "$count" =~ ^[0-9]+$ ]] || count=0
-      if [[ "$count" -ge "$minimum" ]]; then
-        echo "{\"status\":\"PASS\",\"evidence\":\"Found ${count} matches (minimum: ${minimum})\"}"
-      else
+      if [[ "$count" -lt "$minimum" ]]; then
         echo "{\"status\":\"FAIL\",\"evidence\":\"Found only ${count} matches (minimum: ${minimum})\"}"
+      elif [[ -n "$maximum" && "$count" -gt "$maximum" ]]; then
+        echo "{\"status\":\"FAIL\",\"evidence\":\"Found ${count} matches (maximum: ${maximum})\"}"
+      else
+        echo "{\"status\":\"PASS\",\"evidence\":\"Found ${count} matches (minimum: ${minimum}${maximum:+, maximum: ${maximum}})\"}"
       fi
       ;;
 
@@ -1153,6 +1157,13 @@ run_phase() {
       log_info "Waiting up to ${wait_trigger_sec}s for deep link (poll every ${wait_poll_sec}s, no marker in plan)..."
       wait_for_qa_marker "[AF_QA][CALLBACK][onDeepLinking]" "$wait_trigger_sec" "$wait_poll_sec"
     fi
+    # Optional settle after the marker, for SDK logs that follow the callback (the Launch request).
+    local settle_sec
+    settle_sec=$(echo "$phase_json" | jq -r '.settle_after_trigger_sec // 0')
+    if [[ "$settle_sec" =~ ^[0-9]+$ ]] && (( settle_sec > 0 )); then
+      log_info "Settling ${settle_sec}s after the deep link..."
+      sleep "$settle_sec"
+    fi
   fi
 
   # Collect logs
@@ -1298,6 +1309,13 @@ main() {
     # Apply phase filter if set
     if [[ -n "$PHASE_FILTER" && "$pid" != "$PHASE_FILTER" ]]; then
       log_debug "Skipping phase $pid (filter: $PHASE_FILTER)"
+      p=$((p + 1))
+      continue
+    fi
+
+    # Phases that apply only to some platforms (e.g. a link opened while an Android app stays in front).
+    if ! echo "$phase" | jq -e --arg p "$PLATFORM" '(.platforms // [$p]) | index($p) != null' >/dev/null; then
+      log_info "Skipping phase $pid (not for $PLATFORM)"
       p=$((p + 1))
       continue
     fi

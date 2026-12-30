@@ -13,6 +13,7 @@ Release type: **Major**
 - **App-owned setup**: the game registers its listeners, calls `init` and `start`, as in the other AppsFlyer SDK 7 plugins. See [Integration](docs/BasicIntegration.md).
 - **iOS**: dynamic `AppsFlyerLib` and `AppsFlyerRPC` xcframeworks embedded with their privacy manifests. Universal Links and URI schemes reach the SDK on cold and warm starts. Minimum iOS 15.0.
 - **Android**: the SDK comes from `https://art.af-sdk.io/android/maven/`, which the plugin adds to the Gradle build.
+- **Errors**: a call that gets no native answer within 30 s fails with `ErrorCode` `timeout` (the bridges' `504`).
 
 **Breaking changes:**
 
@@ -24,6 +25,7 @@ Release type: **Major**
 **Known issues:**
 
 - Android SDK 7.0.4 and 7.1.0 send an event logged while the SDK is stopped once it is resumed.
+- Android: calling `performDeepLinking` for a link that opened the app delivers `onDeepLinking` twice: once from the call and once when the SDK reads the link itself.
 
 ### 6.18.0
 Release date **May 20, 2026**

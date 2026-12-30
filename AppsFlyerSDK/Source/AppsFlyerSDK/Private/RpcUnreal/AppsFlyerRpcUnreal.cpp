@@ -92,6 +92,15 @@ namespace AppsFlyerRpcUnreal
 		GAfRpcStub = std::make_shared<FAppsFlyerStubTransport>(AfDefaultStubPlatform());
 		Config.transport = GAfRpcStub;
 		const TCHAR* TransportName = TEXT("stub transport");
+		// Once per process: tests restart the client many times.
+		static bool bStubWarned = false;
+		if (!bStubWarned)
+		{
+			bStubWarned = true;
+			UE_LOG(LogAppsFlyerSDK, Warning,
+			       TEXT("[SDK7] No AppsFlyer SDK on this platform: calls succeed without doing anything. "
+			            "Test on an Android or iOS device."));
+		}
 #endif
 		Config.poster = std::make_shared<FAppsFlyerGameThreadPoster>();
 		Config.codec = std::make_shared<FAppsFlyerJsonCodec>();

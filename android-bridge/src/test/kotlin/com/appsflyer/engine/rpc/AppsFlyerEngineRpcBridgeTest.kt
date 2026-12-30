@@ -9,6 +9,7 @@ import org.junit.Before
 import org.junit.Test
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 
 /** T2-JVM-01: which calls go to the blocking lane (port of the Cocos test, plus the other cases). */
 class BlockingRpcClassificationTest {
@@ -123,6 +124,30 @@ class ExecuteRpcTest {
 
         val next = JSONObject(bridge.executeRpcBlocking(request("start", JSONObject().put("awaitResponse", true))))
         assertEquals("start", next.getString("data"))
+    }
+
+    /** A timed-out call keeps running: the SDK thread is not interrupted. */
+    @Test
+    fun timeoutDoesNotInterruptTheCall() {
+        val release = CountDownLatch(1)
+        val finished = CountDownLatch(1)
+        val interrupted = AtomicBoolean(false)
+        bridge.timeoutMs = 100
+        bridge.dispatcher = { method, _ ->
+            try {
+                release.await(5, TimeUnit.SECONDS)
+            } catch (e: InterruptedException) {
+                interrupted.set(true)
+            }
+            finished.countDown()
+            ok(method)
+        }
+
+        val timedOut = JSONObject(bridge.executeRpcBlocking(request("init")))
+        assertEquals(504, timedOut.getJSONObject("error").getInt("code"))
+        release.countDown()
+        assertTrue(finished.await(5, TimeUnit.SECONDS))
+        assertFalse(interrupted.get())
     }
 
     /** Fast calls too: one can queue behind a slow call and hold the main thread. */
