@@ -2,7 +2,6 @@ package com.appsflyer.engine.rpc
 
 import android.app.Activity
 import android.content.Context
-import android.content.Intent
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
@@ -22,21 +21,17 @@ import java.util.concurrent.TimeoutException
 import java.util.concurrent.atomic.AtomicInteger
 
 private const val TAG = "AppsFlyer_RPC_Bridge"
-// One tag for every step of link resolution: `adb logcat -s AF_DeepLink`.
-private const val DEEP_LINK_TAG = "AF_DeepLink"
 private const val RPC_METHOD_INIT = "init"
 private const val RPC_PARAM_AWAIT_RESPONSE = "awaitResponse"
 private const val RPC_TIMEOUT_MS = 30_000L
 private const val RPC_EVENT_BUFFER_MAX = 64
-// The SDK skips a VIEW intent that carries this extra when it reads the Activity intent on resume.
-private const val AF_CONSUMED_EXTRA = "af_consumed"
 
 /**
  * JNI entry between a game engine's C++ RPC core and af-android-plugin-bridge.
  *
- * Engine-neutral: the engine calls [onActivityCreated], [forwardViewIntentIfPresent] and
- * [onActivityDestroyed] from its Activity, calls [executeRpcBlocking] from its RPC worker thread,
- * and calls [attachNativeEventSink] once its core can take events. Events go back through the
+ * Engine-neutral: the engine calls [onActivityCreated] and [onActivityDestroyed] from its Activity,
+ * calls [executeRpcBlocking] from its RPC worker thread, and calls [attachNativeEventSink] once its
+ * core can take events. Events go back through the
  * native method [nativeDeliverRpcEvent], which the engine implements in C++.
  *
  * Ported from the Cocos2d-x `AppsFlyerCocosRpcBridge` (branch DELIVERY-135393-sdk7-rpc-phase3).
@@ -71,11 +66,6 @@ object AppsFlyerEngineRpcBridge {
 
     internal var events = RpcEventBuffer(RPC_EVENT_BUFFER_MAX) { task -> mainHandler.post(task) }
 
-    // Set once the SDK has accepted init. Before that the SDK drops performDeepLinking and reads the
-    // link from the Activity intent itself, so the intent must stay unmarked.
-    @Volatile
-    internal var isSdkInitialized = false
-
     @JvmStatic
     fun onActivityCreated(activity: Activity) {
         ContextHolder.setAppContext(activity)
@@ -89,44 +79,6 @@ object AppsFlyerEngineRpcBridge {
     @JvmStatic
     fun onActivityDestroyed(activity: Activity) {
         ContextHolder.detachActivity(activity)
-    }
-
-    /**
-     * Warm start: hands a VIEW intent to the SDK so the deep-link listener fires. Call it from
-     * onNewIntent on the main thread, after the Activity has called setIntent(intent).
-     *
-     * The SDK also reads the Activity intent on resume. Marking the intent as consumed keeps it
-     * from delivering the same link a second time.
-     */
-    @JvmStatic
-    fun forwardViewIntentIfPresent(intent: Intent?) {
-        if (intent?.action != Intent.ACTION_VIEW) {
-            return
-        }
-        val url = intent.dataString
-        if (url == null) {
-            Log.i(DEEP_LINK_TAG, "VIEW intent without data, nothing to resolve")
-            return
-        }
-        if (!isSdkInitialized) {
-            Log.i(DEEP_LINK_TAG, "Intent received before init, the SDK reads it after init: $url")
-            return
-        }
-        Log.i(DEEP_LINK_TAG, "Intent received: $url")
-        intent.putExtra(AF_CONSUMED_EXTRA, System.currentTimeMillis())
-        val params = JSONObject().put("url", url)
-        try {
-            rpcExecutor.execute {
-                try {
-                    val response = dispatcher("performDeepLinking", params)
-                    Log.i(DEEP_LINK_TAG, "performDeepLinking sent to SDK: $response")
-                } catch (t: Throwable) {
-                    Log.w(DEEP_LINK_TAG, "performDeepLinking from intent failed", t)
-                }
-            }
-        } catch (e: RejectedExecutionException) {
-            Log.w(DEEP_LINK_TAG, "Dropped deep link: RPC executor shut down")
-        }
     }
 
     /**
@@ -170,7 +122,7 @@ object AppsFlyerEngineRpcBridge {
         val blocking = isBlockingRpc(method, params)
         val executor = if (blocking) blockingRpcExecutor else rpcExecutor
         val future = try {
-            executor.submit(Callable { dispatcher(method, params).also { trackInit(method, it) } })
+            executor.submit(Callable { dispatcher(method, params) })
         } catch (e: RejectedExecutionException) {
             return rpcError(503, "RPC executor shut down")
         }
@@ -187,13 +139,6 @@ object AppsFlyerEngineRpcBridge {
         } catch (e: InterruptedException) {
             Thread.currentThread().interrupt()
             rpcError(500, "RPC interrupted")
-        }
-    }
-
-    // Runs on the RPC thread, so a late init reply that timed out for the caller still counts.
-    private fun trackInit(method: String, response: String) {
-        if (method == RPC_METHOD_INIT && runCatching { JSONObject(response).optBoolean("success") }.getOrDefault(false)) {
-            isSdkInitialized = true
         }
     }
 

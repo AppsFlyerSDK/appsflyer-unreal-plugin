@@ -3,7 +3,6 @@
     public static *** executeRpcBlocking(java.lang.String);
     public static *** onActivityCreated(android.app.Activity);
     public static *** onActivityDestroyed();
-    public static *** forwardViewIntentIfPresent(android.content.Intent);
     public static *** attachNativeEventSink();
     public static *** detachNativeEventSink();
 }

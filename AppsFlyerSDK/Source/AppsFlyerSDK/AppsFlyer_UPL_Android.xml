@@ -49,7 +49,6 @@
                 public static *** executeRpcBlocking(java.lang.String);
                 public static *** onActivityCreated(android.app.Activity);
                 public static *** onActivityDestroyed(android.app.Activity);
-                public static *** forwardViewIntentIfPresent(android.content.Intent);
                 public static *** attachNativeEventSink();
                 public static *** detachNativeEventSink();
                 native &lt;methods&gt;;
@@ -73,11 +72,14 @@
 
     <!-- Cold start from a deep link needs no forwarding: the SDK reads the launch intent in init. -->
 
-    <!-- Warm start from a deep link. GameActivity has already called setIntent(newIntent), so the
-         bridge can mark that intent as consumed and the SDK does not deliver the link again on resume. -->
+    <!-- Warm start from a deep link: the SDK reads the Activity intent when the app comes back to the
+         foreground, so it only needs the new intent set. GameActivity already calls setIntent; this
+         keeps it set on engine versions that do not. The plugin does not forward the link itself: a
+         link opened while the game stays in the foreground is passed by the game with performDeepLinking,
+         as in the native SDK. -->
     <gameActivityOnNewIntentAdditions>
         <insert>
-            AppsFlyerEngineRpcBridge.forwardViewIntentIfPresent(newIntent);
+            setIntent(newIntent);
         </insert>
     </gameActivityOnNewIntentAdditions>
 

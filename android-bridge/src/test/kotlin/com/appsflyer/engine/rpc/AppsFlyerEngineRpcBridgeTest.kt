@@ -63,7 +63,6 @@ class ExecuteRpcTest {
         bridge.timeoutMs = 30_000L
         bridge.dispatcher = { _, _ -> rpcError(500, "no dispatcher in test") }
         bridge.isMainThread = { false }
-        bridge.isSdkInitialized = false
     }
 
     private fun request(method: String, params: JSONObject = JSONObject()) =
@@ -162,24 +161,6 @@ class ExecuteRpcTest {
         val fast = JSONObject(bridge.executeRpcBlocking(request("logEvent", JSONObject().put("awaitResponse", false))))
         assertEquals(503, fast.getJSONObject("error").getInt("code"))
         assertFalse(dispatched)
-    }
-
-    @Test
-    fun successfulInitMarksSdkInitialized() {
-        bridge.isSdkInitialized = false
-        bridge.dispatcher = { method, _ -> ok(method) }
-        bridge.executeRpcBlocking(request("start"))
-        assertFalse(bridge.isSdkInitialized)
-        bridge.executeRpcBlocking(request("init"))
-        assertTrue(bridge.isSdkInitialized)
-    }
-
-    @Test
-    fun failedInitLeavesSdkUninitialized() {
-        bridge.isSdkInitialized = false
-        bridge.dispatcher = { _, _ -> rpcError(400, "dev key missing") }
-        bridge.executeRpcBlocking(request("init"))
-        assertFalse(bridge.isSdkInitialized)
     }
 
     @Test
