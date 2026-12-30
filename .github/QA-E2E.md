@@ -28,7 +28,8 @@ QA mode does not show the ATT prompt.
 | `phase_1` | Cold launch: every step above, `is_first_launch=true`, no errors. | yes |
 | `phase_2` | Background deep link `demo://deeplink?deep_link_value=qa_deeplink_bg…` gives `status=FOUND` exactly once. On Android the Launch carries the link. | no |
 | `phase_3` | Deep link (`qa_deeplink_fg`) after a fresh install and 2 s on the launcher: `status=FOUND` exactly once. On Android the Launch carries the link. | yes |
-| `phase_3b` | Android only. A link (`qa_deeplink_front`) opened while the app stays in front: no `onDeepLinking`, as in the native SDK. | no |
+| `phase_3b` | Android only. A link (`qa_deeplink_front`) opened while the app stays in front: the intent reaches the running app, and no `onDeepLinking` fires, as in the native SDK. | no |
+| `phase_3c` | Android only. Home, then the launcher icon: the link from `phase_3b` fires `onDeepLinking` exactly once, late, and the Launch carries it. | no |
 | `phase_4` | Custom event with a number and a nested map. | no |
 | `phase_5` | Identity: customer user id, currency and additional data. | yes |
 | `phase_6` | `stop` toggle. On Android, SDK logcat must show the stop cycle, and no request body may name `qa_suppressed`, also after `stop(false)`. | no |
