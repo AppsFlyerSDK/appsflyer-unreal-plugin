@@ -56,7 +56,7 @@ The plugin changes the Android build that Unreal generates. You don't edit these
 | Gradle repositories | `mavenCentral()` and `https://art.af-sdk.io/android/maven/`. Android SDK 7.1.0 and later are published only to the latter |
 | Gradle dependencies | `com.appsflyer:af-android-sdk-bom:7.1.0`, `af-android-sdk`, `af-android-plugin-bridge:7.1.0`, `com.android.installreferrer:installreferrer:2.2`, and the plugin's own bridge library |
 | Manifest | `INTERNET` and `ACCESS_NETWORK_STATE`. The SDK's own manifest adds `com.google.android.gms.permission.AD_ID` |
-| Activity | Launch and deep-link intents, including those of a running app, are passed to the SDK |
+| Activity | A deep-link intent that reaches the running game is set on the Activity, so the SDK reads it on the next return to the foreground |
 | R8 / ProGuard | Keep rules for the plugin's bridge, so minified builds work |
 
 ### Custom Gradle setups

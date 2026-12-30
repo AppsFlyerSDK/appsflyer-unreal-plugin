@@ -524,10 +524,19 @@ namespace
 	{
 		++GSessionReadyCount;
 		AfQaLog::Line(TEXT("sessionReady"), FString::Printf(TEXT("count=%d"), GSessionReadyCount));
-		// Session ready fires again on every return to the foreground (deep-link phases);
-		// the auto-run itself runs once per process.
+		// Session ready fires again on every return to the foreground (deep-link phases). SDK 7
+		// expects start on each one, so the Launch goes out and carries the deep link; the auto-run
+		// itself runs once per process.
 		if (GStartRequested)
 		{
+			FAppsFlyerApi::Start(false, [](const FAppsFlyerResult& Result) {
+				if (!Result.bSuccess)
+				{
+					LogError(TEXT("start"), Result);
+					return;
+				}
+				AfQaLog::Line(TEXT("start"), TEXT("session result: SUCCESS"));
+			});
 			return;
 		}
 		GStartRequested = true;

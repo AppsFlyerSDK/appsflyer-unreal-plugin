@@ -527,6 +527,13 @@ TEST("T-CORE-23", "No string-search success detection") {
     const RpcResult noFlag = RpcClient::decodeResponse("{\"data\":\"\\\"success\\\":true\"}", ResultKind::None, codec);
     CHECK(!noFlag.success);
     CHECK_EQ(noFlag.error.code, std::string(ErrorCode::kInvalidResponse));
+    // The bridges' 504 is the documented timeout code; other codes pass through.
+    const RpcResult timedOut = RpcClient::decodeResponse(
+        "{\"success\":false,\"error\":{\"code\":504,\"message\":\"m\"}}", ResultKind::None, codec);
+    CHECK_EQ(timedOut.error.code, std::string(ErrorCode::kTimeout));
+    const RpcResult notReady = RpcClient::decodeResponse(
+        "{\"success\":false,\"error\":{\"code\":503,\"message\":\"m\"}}", ResultKind::None, codec);
+    CHECK_EQ(notReady.error.code, std::string("503"));
 }
 
 TEST("T-CORE-24", "Completes exactly once") {

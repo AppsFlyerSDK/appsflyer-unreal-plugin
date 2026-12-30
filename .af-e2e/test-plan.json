@@ -183,6 +183,7 @@
       "requires_fresh_install": false,
       "wait_after_trigger_sec": 60,
       "wait_after_trigger_poll_sec": 5,
+      "settle_after_trigger_sec": 5,
       "deep_link_url": "demo://deeplink?deep_link_value=qa_deeplink_bg&af_sub1=background_test&pid=testmedia&c=deeplink_test",
       "pre_actions": {
         "android": [
@@ -212,6 +213,26 @@
           "fail_action": "fail"
         },
         {
+          "id": "deeplink_exactly_once_bg",
+          "description": "onDeepLinking fires exactly once for qa_deeplink_bg",
+          "type": "count_matches",
+          "pattern": "^\\[AF_QA\\]\\[CALLBACK\\]\\[onDeepLinking\\] received: status=FOUND, deep_link_value=qa_deeplink_bg",
+          "minimum": 1,
+          "maximum": 1,
+          "fail_action": "fail"
+        },
+        {
+          "id": "launch_has_deeplink_bg",
+          "description": "The Launch sent on the return to the foreground carries the deep link (qa_deeplink_bg)",
+          "type": "count_matches",
+          "platforms": [
+            "android"
+          ],
+          "pattern": "LAUNCH-[0-9]+: preparing data: .*\"af_deeplink\":\"[^\"]*qa_deeplink_bg",
+          "minimum": 1,
+          "fail_action": "fail"
+        },
+        {
           "id": "no_fatal_errors",
           "description": "No fatal exceptions after deep link",
           "type": "absent",
@@ -225,13 +246,14 @@
     },
     {
       "id": "phase_3",
-      "name": "Foreground deep link",
+      "name": "Deep link after a short trip to the launcher",
       "scenario_ref": "E2E-003",
-      "description": "Fresh install. App is in foreground after SDK start. On Android a brief switch to the default launcher (`ACTION_MAIN` + `CATEGORY_HOME`) triggers `onPause` without killing the process; the same **2 second on-device dwell** as E2E phase_2 (gesture-navigation friendly) runs before the VIEW deep-link intent brings the app back. On iOS **`ios_terminate_app (simctl or devicectl)` + `sleep 2`** on one shell line (same as phase_2), then `-deepLinkURL` relaunch; `simctl openurl` against a running simulator still triggers the 'Open in <App>?' prompt. The foreground-vs-killed distinction is Android-only. Both paths fire onDeepLinking with Status.FOUND.",
+      "description": "Fresh install. App is in foreground after SDK start. On Android a brief switch to the default launcher (`ACTION_MAIN` + `CATEGORY_HOME`) triggers `onPause` without killing the process; the same **2 second on-device dwell** as E2E phase_2 (gesture-navigation friendly) runs before the VIEW deep-link intent brings the app back. On iOS **`ios_terminate_app (simctl or devicectl)` + `sleep 2`** on one shell line (same as phase_2), then `-deepLinkURL` relaunch; `simctl openurl` against a running simulator still triggers the 'Open in <App>?' prompt. The foreground-vs-killed distinction is Android-only. Both paths fire onDeepLinking with Status.FOUND. On Android the 2 s on the launcher makes the SDK treat the app as backgrounded; phase_3b covers a link opened while the app stays in front.",
       "requires_fresh_install": true,
       "wait_after_launch_sec": 240,
       "wait_after_trigger_sec": 60,
       "wait_after_trigger_poll_sec": 5,
+      "settle_after_trigger_sec": 5,
       "deep_link_url": "demo://deeplink?deep_link_value=qa_deeplink_fg&af_sub1=foreground_test&pid=testmedia&c=deeplink_test",
       "pre_actions": {
         "android": [
@@ -276,6 +298,123 @@
           "description": "deepLinkValue matches qa_deeplink_fg",
           "type": "log_contains",
           "pattern": "deep_link_value=qa_deeplink_fg",
+          "fail_action": "fail"
+        },
+        {
+          "id": "deeplink_exactly_once_fg",
+          "description": "onDeepLinking fires exactly once for qa_deeplink_fg",
+          "type": "count_matches",
+          "pattern": "^\\[AF_QA\\]\\[CALLBACK\\]\\[onDeepLinking\\] received: status=FOUND, deep_link_value=qa_deeplink_fg",
+          "minimum": 1,
+          "maximum": 1,
+          "fail_action": "fail"
+        },
+        {
+          "id": "launch_has_deeplink_fg",
+          "description": "The Launch sent on the return to the foreground carries the deep link (qa_deeplink_fg)",
+          "type": "count_matches",
+          "platforms": [
+            "android"
+          ],
+          "pattern": "LAUNCH-[0-9]+: preparing data: .*\"af_deeplink\":\"[^\"]*qa_deeplink_fg",
+          "minimum": 1,
+          "fail_action": "fail"
+        },
+        {
+          "id": "no_fatal_errors",
+          "description": "No fatal exceptions",
+          "type": "absent",
+          "patterns": [
+            "Fatal Exception",
+            "FATAL"
+          ],
+          "fail_action": "fail"
+        }
+      ]
+    },
+    {
+      "id": "phase_3b",
+      "name": "Deep link while the app stays in front",
+      "scenario_ref": "E2E-003b",
+      "description": "Android only. After phase_3 the app is in front. The VIEW intent arrives without a trip to the launcher, so the Activity only pauses for a moment and the SDK does not treat the app as backgrounded. As in the native SDK, the link is not resolved right away: the plugin only sets the new intent and does not forward it, so onDeepLinking must not fire. The trigger writes an AF_QA line to logcat when `am start` reports that the intent was delivered to the running instance, so the phase fails if the link never reached the app. phase_3c checks that the link arrives on the next return.",
+      "platforms": [
+        "android"
+      ],
+      "requires_fresh_install": false,
+      "wait_after_trigger_sec": 15,
+      "wait_after_trigger_poll_sec": 5,
+      "wait_after_trigger_marker": "deep_link_value=qa_deeplink_front",
+      "deep_link_url": "demo://deeplink?deep_link_value=qa_deeplink_front&af_sub1=front_test&pid=testmedia&c=deeplink_test",
+      "trigger": {
+        "android": "out=$(adb shell am start -W -a android.intent.action.VIEW -d \"{{DEEP_LINK_URL}}\"); echo \"$out\"; if echo \"$out\" | grep -q 'delivered to currently running top-most instance'; then adb shell \"log -t AF_QA 'E2E front link delivered to the running app'\"; fi"
+      },
+      "checks": [
+        {
+          "id": "front_intent_delivered",
+          "description": "The VIEW intent reached the running app without restarting it (am start: delivered to the running top-most instance)",
+          "type": "log_contains",
+          "pattern": "E2E front link delivered to the running app",
+          "fail_action": "fail"
+        },
+        {
+          "id": "deeplink_not_resolved_front",
+          "description": "onDeepLinking does not fire for a link opened while the app stays in front",
+          "type": "count_matches",
+          "pattern": "\\[AF_QA\\]\\[CALLBACK\\]\\[onDeepLinking\\] received: .*deep_link_value=qa_deeplink_front",
+          "minimum": 0,
+          "maximum": 0,
+          "fail_action": "fail"
+        },
+        {
+          "id": "no_fatal_errors",
+          "description": "No fatal exceptions",
+          "type": "absent",
+          "patterns": [
+            "Fatal Exception",
+            "FATAL"
+          ],
+          "fail_action": "fail"
+        }
+      ]
+    },
+    {
+      "id": "phase_3c",
+      "name": "Return after a link opened while the app was in front",
+      "scenario_ref": "E2E-003c",
+      "description": "Android only. After phase_3b the link opened in front is still the Activity's intent. A trip to the launcher and a return from the launcher icon bring the app back from the background without a new link; the SDK then reads that intent and resolves the earlier link late, once, with the Launch. The launcher icon opens SplashActivity, so GameActivity keeps its intent.",
+      "platforms": [
+        "android"
+      ],
+      "requires_fresh_install": false,
+      "wait_after_trigger_sec": 60,
+      "wait_after_trigger_poll_sec": 5,
+      "settle_after_trigger_sec": 5,
+      "wait_after_trigger_marker": "deep_link_value=qa_deeplink_front",
+      "deep_link_url": "demo://deeplink?deep_link_value=qa_deeplink_front&af_sub1=front_test&pid=testmedia&c=deeplink_test",
+      "pre_actions": {
+        "android": [
+          "adb shell \"am start -a android.intent.action.MAIN -c android.intent.category.HOME && sleep 2\""
+        ]
+      },
+      "trigger": {
+        "android": "adb shell monkey -p {{PACKAGE_NAME}} -c android.intent.category.LAUNCHER 1"
+      },
+      "checks": [
+        {
+          "id": "deeplink_late_front_once",
+          "description": "The link opened in front fires onDeepLinking exactly once, on the return from the background",
+          "type": "count_matches",
+          "pattern": "^\\[AF_QA\\]\\[CALLBACK\\]\\[onDeepLinking\\] received: status=FOUND, deep_link_value=qa_deeplink_front",
+          "minimum": 1,
+          "maximum": 1,
+          "fail_action": "fail"
+        },
+        {
+          "id": "launch_has_deeplink_front",
+          "description": "The Launch sent on that return carries the link (qa_deeplink_front)",
+          "type": "count_matches",
+          "pattern": "LAUNCH-[0-9]+: preparing data: .*\"af_deeplink\":\"[^\"]*qa_deeplink_front",
+          "minimum": 1,
           "fail_action": "fail"
         },
         {
