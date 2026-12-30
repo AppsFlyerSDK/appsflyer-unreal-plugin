@@ -74,9 +74,9 @@
 
     <!-- Warm start from a deep link: the SDK reads the Activity intent when the app comes back to the
          foreground, so it only needs the new intent set. GameActivity already calls setIntent; this
-         keeps it set on engine versions that do not. The plugin does not forward the link itself: a
-         link opened while the game stays in the foreground is passed by the game with performDeepLinking,
-         as in the native SDK. -->
+         keeps it set on engine versions that do not. The plugin does not forward the link itself, as in
+         the native SDK: a link opened while the game stays in the foreground is resolved on the next
+         return from the background. -->
     <gameActivityOnNewIntentAdditions>
         <insert>
             setIntent(newIntent);

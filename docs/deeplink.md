@@ -49,6 +49,8 @@ The callback runs on the game thread, on a cold start (the app was launched by t
 
 Do not call `performDeepLinking` for a link that opened the app: the SDK already resolves it, and the call delivers `onDeepLinking` a second time for the same link.
 
+On Android, as with the native SDK, a link that opens while the game stays in the foreground does not fire `onDeepLinking` right away. The link stays in the game Activity's intent, and the SDK resolves it the next time the game returns from the background, with that session's Launch. The player can then be routed by a link they opened earlier. Calling `performDeepLinking` for such a link does not help: the SDK still resolves it again on that return.
+
 Related calls: `setDeepLinkTimeout`, `disableAutomaticDeferredDeepLink` with `performDeferredDeepLinking` (see [below](#deferred-deep-links-when-you-choose)), `setOneLinkCustomDomain`, `setResolveDeepLinkURLs`, `addPushNotificationDeepLinkPath`.
 
 ### Deferred deep links when you choose
@@ -66,7 +68,7 @@ The SDK sends the request once per install. A second call is ignored.
 
 ## Android: App Links and URI schemes
 
-The plugin passes the launch intent and each new intent to the SDK. Your app only needs the intent filters. Add them under **Project Settings > Platforms > Android > Advanced APK Packaging > Extra Settings for \<activity\> section**, or as `ExtraActivitySettings` in `Config/DefaultEngine.ini`:
+The SDK reads the link from the game Activity's intent when the game starts or returns from the background. The plugin keeps the newest intent on the Activity, so your app only needs the intent filters. Add them under **Project Settings > Platforms > Android > Advanced APK Packaging > Extra Settings for \<activity\> section**, or as `ExtraActivitySettings` in `Config/DefaultEngine.ini`:
 
 ```xml
 <intent-filter android:autoVerify="true">
