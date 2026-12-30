@@ -47,6 +47,8 @@ FAppsFlyerApi::RegisterDeepLinkListener([](const FAppsFlyerCallbackPayload& Payl
 
 The callback runs on the game thread, on a cold start (the app was launched by the link) and on a warm start (the app was in the background).
 
+Do not call `performDeepLinking` for a link that opened the app: the SDK already resolves it, and the call delivers `onDeepLinking` a second time for the same link.
+
 Related calls: `setDeepLinkTimeout`, `disableAutomaticDeferredDeepLink` with `performDeferredDeepLinking` (see [below](#deferred-deep-links-when-you-choose)), `setOneLinkCustomDomain`, `setResolveDeepLinkURLs`, `addPushNotificationDeepLinkPath`.
 
 ### Deferred deep links when you choose
