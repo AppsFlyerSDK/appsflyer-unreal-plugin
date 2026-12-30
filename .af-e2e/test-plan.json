@@ -397,7 +397,7 @@
         ]
       },
       "trigger": {
-        "android": "adb shell monkey -p {{PACKAGE_NAME}} -c android.intent.category.LAUNCHER 1"
+        "android": "adb shell monkey --pct-syskeys 0 -p {{PACKAGE_NAME}} -c android.intent.category.LAUNCHER 1"
       },
       "checks": [
         {
